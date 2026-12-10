@@ -90,7 +90,11 @@ func FormatSweepPreview(r cleanup.Report, armed bool, groups map[int64]int) stri
 	var b strings.Builder
 	b.WriteString("🔍 <b>Sweep preview</b> (dry run, nothing was changed)\n\n")
 	fmt.Fprintf(&b, "Members: <b>%d</b> · checked %d · skipped %d · inconclusive %d\n", r.TotalMembers, r.Checked, r.Skipped, r.Inconclusive)
-	fmt.Fprintf(&b, "Expired: <b>%d</b>\n\n", r.Expired)
+	if r.NotFound > 0 {
+		fmt.Fprintf(&b, "Expired: <b>%d</b> (of which %d unknown to the Mensa API, 404)\n\n", r.Expired, r.NotFound)
+	} else {
+		fmt.Fprintf(&b, "Expired: <b>%d</b>\n\n", r.Expired)
+	}
 
 	if armed {
 		b.WriteString("The scheduled sweep is <b>ARMED</b>: it removes members for real.\n")
@@ -112,6 +116,10 @@ func FormatSweepPreview(r cleanup.Report, armed bool, groups map[int64]int) stri
 
 	if len(r.ExpiredMembers) > 0 {
 		b.WriteString("\n<b>Expired members</b>\n")
+		notFound := make(map[int64]bool, len(r.NotFoundIDs))
+		for _, id := range r.NotFoundIDs {
+			notFound[id] = true
+		}
 		for i, u := range r.ExpiredMembers {
 			if i == maxListed {
 				fmt.Fprintf(&b, "… and %d more (full list in the logs)\n", len(r.ExpiredMembers)-maxListed)
@@ -121,6 +129,9 @@ func FormatSweepPreview(r cleanup.Report, armed bool, groups map[int64]int) stri
 			groupText := fmt.Sprintf("%d group(s)", n)
 			if n < 0 {
 				groupText = "groups unknown"
+			}
+			if notFound[u.TelegramID] {
+				groupText += " · 404"
 			}
 			fmt.Fprintf(&b, "• %s %s · #%d · <code>%d</code> · %s\n",
 				tolgee.EscapeHTML(u.FirstName), tolgee.EscapeHTML(u.LastName), u.MemberNumber, u.TelegramID, groupText)
