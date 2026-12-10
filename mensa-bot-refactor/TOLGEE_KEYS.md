@@ -127,7 +127,7 @@ seven are NEW. `/manual_add` is deliberately absent (admin-only, unadvertised).
 
 | Key | Status | Where used | What it should say | Params |
 |-----|--------|------------|--------------------|--------|
-| `telegrambot.welcome.invitetojoin` | existing | join_request_handler | DM to an UNREGISTERED user who requested to join a group | `{name}` |
+| `telegrambot.welcome.invitetojoin` | existing | join_request_handler, member_join_handler | DM to an UNREGISTERED user who requested to join a group, or who was removed by the join gate | `{name}` |
 | `telegrambot.welcome.approvedtogroup` | existing | join_request_handler | DM confirming a join request was approved | `{groupName}` |
 | `telegrambot.welcome.botjoined` | existing | group_handler | Posted in a group when the bot is added | — |
 | `telegrambot.approvecommand.approved` | existing | approve_handler | Buffered join requests approved | — |

@@ -92,6 +92,12 @@ si fida mai, da sola, di un'email o di un numero di tessera dichiarati dall'uten
    non permette di elencare i membri di un gruppo. Senza questo passaggio quei soci
    sarebbero invisibili a `/elimina`, all'elenco gruppi di `/profilo` e alla
    pulizia periodica, che cancellerebbe la loro riga senza espellerli da nulla.
+8. Chi entra in un gruppo **senza** richiesta di ingresso (aggiunto da qualcuno,
+   link senza approvazione, username pubblico, cartella, community) passa dal
+   *join gate*: se è un socio registrato l'associazione viene registrata, se non lo
+   è viene espulso (ban + unban, così può rientrare dopo essersi registrato) e
+   invitato in privato a creare il profilo. Nessuna eccezione, chiunque l'abbia
+   aggiunto. Lo regola `JOIN_GATE_MODE` (vedi `ENVIRONMENT.md`).
 
 I soci di Mensa internazionale senza un indirizzo `@mensa.it` vengono aggiunti da
 un admin del bot con il comando nascosto `/manual_add`, che salta il controllo via

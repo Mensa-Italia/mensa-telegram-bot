@@ -135,6 +135,19 @@ sweep only logs what it would do — read those logs before setting it to `false
 `CLEANUP_TELEGRAM_DELAY_MS` also paces `/elimina`, which removes members from groups through
 the same code (`membership.RemoveFromGroup`).
 
+## Join gate (members entering without a join request)
+
+Someone who enters a group without a join request (added by another user, an invite link
+without approval, a public username, a chat folder, a Telegram community) is checked by the
+bot. A registered member gets the group association recorded. An unregistered user is handled
+according to `JOIN_GATE_MODE`. Admins and owners entering directly are left alone.
+
+| Variable | Default | Description |
+|---|---|---|
+| `JOIN_GATE_MODE` | `report` | `enforce`: remove unregistered users (ban + unban, they can rejoin once registered) and invite them by DM to register. `report`: leave them in and alert the bot admins. `off`: ignore entries entirely. Anything else means `report`. |
+
+The bot only sees these entries in groups where it is an admin with the right to ban users.
+
 ## Pending removals (`/elimina` retries)
 
 `/elimina` deletes the member's profile immediately. A group it could not remove them from

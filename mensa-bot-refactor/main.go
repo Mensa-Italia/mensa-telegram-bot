@@ -97,6 +97,7 @@ func main() {
 	// Create bot with default message handler
 	botOpts := []bot.Option{
 		bot.WithDefaultHandler(defaultHandler),
+		bot.WithAllowedUpdates(allowedUpdates),
 	}
 
 	b, err := bot.New(token, botOpts...)
@@ -183,6 +184,17 @@ func seedBotAdmins() {
 	logger.Info("Bot admins seeded", map[string]interface{}{"count": len(ids)})
 }
 
+// allowedUpdates is every update type the bot handles. Telegram leaves chat_member out
+// unless it is asked for by name, and once a list is given anything missing from it stops
+// arriving, so a handler for a new update type needs its type added here.
+var allowedUpdates = bot.AllowedUpdates{
+	"message",           // commands, the wizard, group migration
+	"callback_query",    // inline buttons
+	"chat_join_request", // ChatJoinRequestHandler
+	"my_chat_member",    // MyChatMemberHandler
+	"chat_member",       // ChatMemberHandler (the join gate)
+}
+
 // registerHandlers wires every Telegram handler the bot exposes.
 //
 // Match-func handlers are registered first; go-telegram dispatches to the FIRST
@@ -197,6 +209,8 @@ func registerHandlers(b *bot.Bot) {
 	// dispatches to both internally.
 	b.RegisterHandlerMatchFunc(handlers.MatchChatJoinRequest, handlers.ChatJoinRequestHandler)
 	b.RegisterHandlerMatchFunc(handlers.MatchMyChatMember, handlers.MyChatMemberHandler)
+	// Someone else entering a group without a join request: the join gate.
+	b.RegisterHandlerMatchFunc(handlers.MatchChatMember, handlers.ChatMemberHandler)
 	// A basic group upgrading to a supergroup CHANGES ITS CHAT ID. Recording that promptly
 	// keeps the groups table probeable; a stale row fails every future group sync for every
 	// member, not just the one who triggered it.
