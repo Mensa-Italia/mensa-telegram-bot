@@ -87,7 +87,7 @@ func Init() error {
 		sqlDB.SetConnMaxLifetime(connMaxLifetime)
 
 		// Auto-migrate the schema
-		err = db.AutoMigrate(&User{}, &Group{}, &GroupAssociation{}, &PendingJoinRequest{}, &UserPreference{}, &PendingRemoval{})
+		err = db.AutoMigrate(&User{}, &Group{}, &GroupAssociation{}, &PendingJoinRequest{}, &UserPreference{}, &PendingRemoval{}, &MTProtoSession{})
 		if err != nil {
 			initErr = err
 			return

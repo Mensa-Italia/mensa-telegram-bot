@@ -8,6 +8,7 @@ import (
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/database"
 	"github.com/Mensa-Italia/mensa-telegram-bot/mtproto"
+	"github.com/gotd/td/tgerr"
 )
 
 // fakeEnumeration swaps MTProto for a fixed answer per group: a member list, or an error.
@@ -162,5 +163,29 @@ func TestEnumerateCommandIgnoresNonAdmins(t *testing.T) {
 
 	if n := len(fakeTG.Calls("")); n != 0 || len(*asked) != 0 {
 		t.Fatalf("a non-admin must get no reply and read nothing: %d call(s), asked %v", n, *asked)
+	}
+}
+
+// A FLOOD_WAIT stops the run: the next groups are not tried, because each try would only
+// extend the wait, and the reply says how long to wait.
+func TestEnumerateCommandStopsOnFloodWait(t *testing.T) {
+	setupGroupTests(t)
+	repo := database.NewGroupRepository()
+	_ = repo.SetStatus(grpA, database.GroupStatusAdmin, "First")
+	_ = repo.SetStatus(grpB, database.GroupStatusAdmin, "Second")
+
+	flood := fmt.Errorf("%w: %w", mtproto.ErrFloodWait, &tgerr.Error{Code: 420, Type: "FLOOD_WAIT", Argument: 1964})
+	asked := fakeEnumeration(t, nil, map[int64]error{grpA: flood, grpB: flood})
+
+	EnumerateCommandHandler(context.Background(), nil, privateCommand(grpAlertAdmin, "/enumerate"))
+
+	if len(*asked) != 1 {
+		t.Fatalf("want one try before stopping, got %v", *asked)
+	}
+	reply := lastAdminReply(t)
+	for _, want := range []string{"Telegram asked to wait 33m0s", "not tried"} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("reply %q is missing %q", reply, want)
+		}
 	}
 }

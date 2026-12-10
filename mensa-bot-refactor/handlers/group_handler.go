@@ -245,6 +245,12 @@ func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
 			logger.Warn("Group enumeration skipped: MTProto is not configured (TG_API_ID/TG_API_HASH). "+
 				"Members who were already in this group will stay invisible to /elimina, /profilo and the cleanup sweep",
 				map[string]interface{}{"group_id": groupID})
+		case errors.Is(err, mtproto.ErrFloodWait):
+			d, _ := mtproto.FloodWait(err)
+			logger.Warn("Group enumeration postponed: Telegram asked to wait (FLOOD_WAIT). Run /enumerate after that", map[string]interface{}{
+				"group_id": groupID,
+				"wait":     d.String(),
+			})
 		case errors.Is(err, mtproto.ErrAdminRequired):
 			// Should not happen on the `promoted` branch, but harmless if it does: the next
 			// promotion event (or /enumerate) retries.
