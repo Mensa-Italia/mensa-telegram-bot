@@ -90,7 +90,14 @@ func EnumerateCommandHandler(ctx context.Context, b *bot.Bot, update *models.Upd
 	}
 
 	outcomes := skipped
+	var floodWait time.Duration
 	for i, g := range targets {
+		if floodWait > 0 {
+			// Telegram told us to wait: every further try would fail the same way and only
+			// extend the wait.
+			outcomes = append(outcomes, enumerateOutcome{Group: g, Skipped: fmt.Sprintf("not tried: Telegram asked to wait %s", floodWait.Round(time.Minute))})
+			continue
+		}
 		if i > 0 && enumerateGroupDelay > 0 {
 			select {
 			case <-ctx.Done():
@@ -110,6 +117,9 @@ func EnumerateCommandHandler(ctx context.Context, b *bot.Bot, update *models.Upd
 				"group_id": g.GroupID,
 				"error":    err.Error(),
 			})
+		}
+		if d, ok := mtproto.FloodWait(err); ok {
+			floodWait = max(d, time.Minute)
 		}
 		outcomes = append(outcomes, enumerateOutcome{Group: g, Result: res, Err: err})
 	}
@@ -218,6 +228,9 @@ func enumerationErrorText(err error) string {
 		return "legacy basic group: it must be upgraded to a supergroup first"
 	case errors.Is(err, mtproto.ErrIncomplete):
 		return "Telegram returned fewer members than it reported, so nothing was trusted: try again later"
+	case errors.Is(err, mtproto.ErrFloodWait):
+		d, _ := mtproto.FloodWait(err)
+		return fmt.Sprintf("Telegram asked to wait %s before the next try: run /enumerate again after that", max(d, time.Minute).Round(time.Minute))
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timed out"
 	default:

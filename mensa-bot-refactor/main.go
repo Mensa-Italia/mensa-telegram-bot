@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
 	"github.com/Mensa-Italia/mensa-telegram-bot/membership"
 	"github.com/Mensa-Italia/mensa-telegram-bot/model"
+	"github.com/Mensa-Italia/mensa-telegram-bot/mtproto"
 	"github.com/Mensa-Italia/mensa-telegram-bot/server"
 	tb "github.com/Mensa-Italia/mensa-telegram-bot/telegram_bot"
 	"github.com/Mensa-Italia/mensa-telegram-bot/tolgee"
@@ -82,6 +84,14 @@ func main() {
 	token := os.Getenv("BOT_TOKEN")
 	if token == "" {
 		logger.Fatal("BOT_TOKEN environment variable is required")
+	}
+
+	// Keep the MTProto login in Postgres, so enumeration logs in once instead of on every
+	// call (Telegram rate-limits bot logins). The bot id is the part of the token before ':'.
+	if botID, err := strconv.ParseInt(strings.SplitN(token, ":", 2)[0], 10, 64); err == nil {
+		mtproto.Sessions = database.MTProtoSessionStorage{BotID: botID}
+	} else {
+		logger.Warn("BOT_TOKEN does not start with a numeric bot id; MTProto will log in on every enumeration", nil)
 	}
 
 	// Create bot with default message handler

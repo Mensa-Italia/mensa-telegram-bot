@@ -26,11 +26,14 @@
 // CONCURRENTLY on the same bot token with no conflict (12/12 polls returned ok=True while a
 // full enumeration ran). No 409, no session eviction.
 //
-// # Connections are opened on demand
+// # Connections are opened on demand, the login is not
 //
-// Enumeration happens a handful of times ever — when the bot is promoted in a group. A
-// permanent second connection to Telegram, idling for weeks and needing reconnect/backoff
-// handling, would be all cost and no benefit. Each call connects, works, and disconnects.
+// Enumeration happens a handful of times ever — when the bot is promoted in a group, or on
+// /enumerate. A permanent second connection to Telegram, idling for weeks and needing
+// reconnect/backoff handling, would be all cost and no benefit. Each call connects, works,
+// and disconnects.
+//
+// The LOGIN, however, must survive between calls: see Sessions.
 package mtproto
 
 import (
@@ -43,9 +46,33 @@ import (
 	"time"
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
+	"github.com/gotd/td/session"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
+
+// Sessions keeps the bot's MTProto session between calls. main sets it to a Postgres-backed
+// store.
+//
+// Without it every call starts from nothing: a new auth key and a new
+// auth.importBotAuthorization. Telegram rate-limits bot logins, and a day of promotions plus
+// one /enumerate over 11 groups was enough to get every login answered FLOOD_WAIT for half an
+// hour. With it, the bot logs in once and every later call reuses that key.
+//
+// nil means an in-memory session per call: the old behaviour, fine for tests and one-offs.
+var Sessions session.Storage
+
+// ErrFloodWait means Telegram told us to slow down. FloodWait reports for how long.
+//
+// Retrying before then does not help, it only extends the wait, so a caller working through
+// several groups must stop at the first one.
+var ErrFloodWait = errors.New("telegram asked to wait before trying again (FLOOD_WAIT)")
+
+// FloodWait reports how long Telegram asked us to wait, if err is a FLOOD_WAIT.
+func FloodWait(err error) (time.Duration, bool) {
+	return tgerr.AsFloodWait(err)
+}
 
 const (
 	// pageLimit is the participants-per-request page size. Telegram caps this server-side at
@@ -130,14 +157,23 @@ func Enumerate(ctx context.Context, chatID int64) ([]Member, error) {
 		return nil, err
 	}
 
-	client := telegram.NewClient(apiID, os.Getenv("TG_API_HASH"), telegram.Options{})
+	client := telegram.NewClient(apiID, os.Getenv("TG_API_HASH"), telegram.Options{SessionStorage: Sessions})
 
 	var members []Member
 	// client.Run holds the connection open for exactly as long as this callback runs, then
 	// tears it down — which IS the on-demand lifecycle, for free.
 	err = client.Run(ctx, func(ctx context.Context) error {
-		if _, err := client.Auth().Bot(ctx, os.Getenv("BOT_TOKEN")); err != nil {
-			return fmt.Errorf("mtproto bot auth: %w", err)
+		// Log in only if the stored session is not already authorised. This is the whole
+		// point of Sessions: the login is the call Telegram rate-limits.
+		status, err := client.Auth().Status(ctx)
+		if err != nil {
+			return fmt.Errorf("mtproto auth status: %w", err)
+		}
+		if !status.Authorized {
+			logger.Info("mtproto: no stored session, logging in as the bot", nil)
+			if _, err := client.Auth().Bot(ctx, os.Getenv("BOT_TOKEN")); err != nil {
+				return fmt.Errorf("mtproto bot auth: %w", err)
+			}
 		}
 
 		api := client.API()
@@ -155,6 +191,9 @@ func Enumerate(ctx context.Context, chatID int64) ([]Member, error) {
 		return err
 	})
 	if err != nil {
+		if _, ok := FloodWait(err); ok {
+			return nil, fmt.Errorf("%w: %w", ErrFloodWait, err)
+		}
 		return nil, err
 	}
 
