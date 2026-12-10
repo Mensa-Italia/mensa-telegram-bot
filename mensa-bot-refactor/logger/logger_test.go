@@ -67,9 +67,7 @@ func TestCallerPointsAtTheCallSite(t *testing.T) {
 }
 
 // TestCallerIsCorrectForEveryEntryPoint locks in the invariant that callerSkip depends on:
-// every exported entry point sits exactly ONE frame above (*Logger).log. The formatted
-// variants used to delegate to Info/Warn/Error, putting them two frames up and silently
-// mis-attributing their call sites.
+// every exported entry point sits exactly ONE frame above (*Logger).log.
 func TestCallerIsCorrectForEveryEntryPoint(t *testing.T) {
 	cases := []struct {
 		name string
@@ -79,10 +77,6 @@ func TestCallerIsCorrectForEveryEntryPoint(t *testing.T) {
 		{"Info", func(m string) { Info(m) }},
 		{"Warn", func(m string) { Warn(m) }},
 		{"Error", func(m string) { Error(m) }},
-		{"Debugf", func(m string) { Debugf("%s", m) }},
-		{"Infof", func(m string) { Infof("%s", m) }},
-		{"Warnf", func(m string) { Warnf("%s", m) }},
-		{"Errorf", func(m string) { Errorf("%s", m) }},
 	}
 
 	for _, tc := range cases {
@@ -122,21 +116,6 @@ func TestCallerInsideGoroutine(t *testing.T) {
 	})
 
 	assertCaller(t, entry, wantLine)
-}
-
-// TestFormattedMessageIsRendered checks that flattening the *f variants onto log did not
-// break the formatting itself.
-//
-// Fatalf is deliberately untested: it calls os.Exit and would terminate the test binary. It
-// was flattened the same way and for the same reason as the variants covered above.
-func TestFormattedMessageIsRendered(t *testing.T) {
-	entry := captureEntry(t, func() {
-		Infof("member %d joined %s", 42, "group")
-	})
-
-	if entry.Message != "member 42 joined group" {
-		t.Errorf("message = %q, want %q", entry.Message, "member 42 joined group")
-	}
 }
 
 // TestLevelFilteringStillApplies makes sure moving the caller lookup did not disturb the

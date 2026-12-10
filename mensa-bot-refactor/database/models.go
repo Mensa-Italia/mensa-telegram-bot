@@ -94,9 +94,6 @@ const (
 	GroupStatusLeft   = "left"
 )
 
-// Active reports whether the bot is (as far as we know) still in the group.
-func (g Group) Active() bool { return g.Status != GroupStatusLeft }
-
 // GroupAssociation represents the many-to-many relationship between users and groups.
 // Both foreign keys live on THIS table and cascade on delete:
 //

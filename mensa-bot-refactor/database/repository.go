@@ -34,19 +34,6 @@ func (r *UserRepository) GetByID(telegramID int64) (*User, error) {
 	return &user, nil
 }
 
-// GetByEmail retrieves a user by their Mensa email. Returns (nil, nil) if not found.
-func (r *UserRepository) GetByEmail(email string) (*User, error) {
-	var user User
-	result := Get().First(&user, "mensa_email = ?", email)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, result.Error
-	}
-	return &user, nil
-}
-
 // GetAll retrieves all registered users (used by the membership-expiry cleanup sweep).
 func (r *UserRepository) GetAll() ([]User, error) {
 	var users []User
@@ -80,11 +67,6 @@ func (r *UserRepository) Create(user *User) error {
 	}
 
 	return nil
-}
-
-// Update updates an existing user (full save).
-func (r *UserRepository) Update(user *User) error {
-	return Get().Save(user).Error
 }
 
 // Delete deletes a user by their Telegram ID. groups_associations rows cascade.
@@ -297,11 +279,6 @@ func (r *GroupRepository) Register(groupID int64) error {
 		Create(&Group{GroupID: groupID}).Error
 }
 
-// Delete deletes a group by its ID. groups_associations rows cascade.
-func (r *GroupRepository) Delete(groupID int64) error {
-	return Get().Delete(&Group{}, "group_id = ?", groupID).Error
-}
-
 // MigrateGroupID re-points a group and all of its associations at a new chat id, which is
 // what Telegram hands us when a legacy basic group is upgraded to a supergroup.
 //
@@ -394,41 +371,6 @@ func (r *GroupAssociationRepository) GetUserActiveGroups(userID int64) ([]GroupA
 	return associations, result.Error
 }
 
-// GetGroupUsers retrieves all user associations for a group.
-func (r *GroupAssociationRepository) GetGroupUsers(groupID int64) ([]GroupAssociation, error) {
-	var associations []GroupAssociation
-	result := Get().Where("group_id = ?", groupID).Find(&associations)
-	return associations, result.Error
-}
-
-// Get retrieves a single association. Returns (nil, nil) if the user is not in the group.
-func (r *GroupAssociationRepository) Get(userID, groupID int64) (*GroupAssociation, error) {
-	var assoc GroupAssociation
-	result := Get().First(&assoc, "user_id = ? AND group_id = ?", userID, groupID)
-	if result.Error != nil {
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, result.Error
-	}
-	return &assoc, nil
-}
-
-// IsUserInGroup checks if a user is associated with a specific group.
-func (r *GroupAssociationRepository) IsUserInGroup(userID, groupID int64) (bool, error) {
-	var count int64
-	result := Get().Model(&GroupAssociation{}).
-		Where("user_id = ? AND group_id = ?", userID, groupID).
-		Count(&count)
-	return count > 0, result.Error
-}
-
-// Create creates a new group association. Fails on duplicates; prefer Register.
-// NOTE: both the user and the group must exist (foreign keys are enforced).
-func (r *GroupAssociationRepository) Create(association *GroupAssociation) error {
-	return Get().Create(association).Error
-}
-
 // Register idempotently associates a registered user with a registered group.
 // The group row is created first if missing, so that the FK holds even when the bot
 // was added to the group before this code ran.
@@ -446,11 +388,6 @@ func (r *GroupAssociationRepository) Delete(userID, groupID int64) error {
 	return Get().Delete(&GroupAssociation{}, "user_id = ? AND group_id = ?", userID, groupID).Error
 }
 
-// DeleteAllForUser deletes all group associations for a user.
-func (r *GroupAssociationRepository) DeleteAllForUser(userID int64) error {
-	return Get().Delete(&GroupAssociation{}, "user_id = ?", userID).Error
-}
-
 // PromoteToAdmin flags a user as group admin. The association is created if missing.
 func (r *GroupAssociationRepository) PromoteToAdmin(userID, groupID int64) error {
 	if err := r.Register(userID, groupID); err != nil {
@@ -459,13 +396,6 @@ func (r *GroupAssociationRepository) PromoteToAdmin(userID, groupID int64) error
 	return Get().Model(&GroupAssociation{}).
 		Where("user_id = ? AND group_id = ?", userID, groupID).
 		Update("is_group_admin", true).Error
-}
-
-// DemoteFromAdmin clears the group-admin flag. No-op if the association is missing.
-func (r *GroupAssociationRepository) DemoteFromAdmin(userID, groupID int64) error {
-	return Get().Model(&GroupAssociation{}).
-		Where("user_id = ? AND group_id = ?", userID, groupID).
-		Update("is_group_admin", false).Error
 }
 
 // PendingJoinRequestRepository buffers join requests made by users who were not

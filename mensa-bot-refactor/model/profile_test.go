@@ -201,25 +201,6 @@ func TestUnlockExpiredDraftFails(t *testing.T) {
 	}
 }
 
-func TestGetByToken(t *testing.T) {
-	s := NewProfileDraftStore()
-	setLiveDraft(s, 1)
-	setLiveDraft(s, 2)
-	const tok = "2_abcdefghijklmno"
-	s.LockUser(2, tok)
-
-	uid, d := s.GetByToken(tok)
-	if uid != 2 || d == nil {
-		t.Fatalf("GetByToken(%q) = (%d, %v), want user 2", tok, uid, d)
-	}
-	if uid, _ := s.GetByToken("nonexistent"); uid != 0 {
-		t.Fatal("GetByToken for an unknown token should return 0")
-	}
-	if uid, _ := s.GetByToken(""); uid != 0 {
-		t.Fatal("GetByToken(\"\") should return 0")
-	}
-}
-
 func TestDelete(t *testing.T) {
 	s := NewProfileDraftStore()
 	setLiveDraft(s, 1)
@@ -252,7 +233,6 @@ func TestConcurrentAccess(t *testing.T) {
 				tok := "tok"
 				s.LockUser(uid, tok)
 				_ = s.IsLocked(uid)
-				_, _ = s.GetByToken(tok)
 				s.UnlockUser(uid, tok)
 				_ = s.Get(uid)
 				_ = s.Exists(uid)

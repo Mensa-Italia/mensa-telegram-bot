@@ -81,12 +81,11 @@ func getLogger() *Logger {
 // called the logger:
 //
 //	0  (*Logger).log            — where runtime.Caller is invoked
-//	1  Info / Warn / Infof / …  — the exported entry point
+//	1  Info / Warn / …          — the exported entry point
 //	2  the real call site       ← what we report
 //
-// Every exported entry point sits exactly one frame above log. That invariant is the whole
-// reason the formatted variants (Infof and friends) call log directly instead of delegating
-// to Info: delegating adds a frame and mis-attributes the line.
+// Every exported entry point must sit exactly one frame above log: one that delegated to
+// another entry point would add a frame and mis-attribute the line.
 //
 // This was 3, which named the caller OF the function containing the log statement. Where
 // that frame left application code — a goroutine's top-level function, main, a library's
@@ -166,30 +165,6 @@ func Error(msg string, fields ...map[string]interface{}) {
 		f = fields[0]
 	}
 	getLogger().log(LevelError, msg, f)
-}
-
-// The formatted variants call log DIRECTLY rather than delegating to Debug/Info/Warn/Error.
-// Delegating would put them two frames above log instead of one and break callerSkip's
-// invariant, reporting this file as the caller of every formatted log line.
-
-// Debugf logs a formatted debug message
-func Debugf(format string, args ...interface{}) {
-	getLogger().log(LevelDebug, fmt.Sprintf(format, args...), nil)
-}
-
-// Infof logs a formatted info message
-func Infof(format string, args ...interface{}) {
-	getLogger().log(LevelInfo, fmt.Sprintf(format, args...), nil)
-}
-
-// Warnf logs a formatted warning message
-func Warnf(format string, args ...interface{}) {
-	getLogger().log(LevelWarn, fmt.Sprintf(format, args...), nil)
-}
-
-// Errorf logs a formatted error message
-func Errorf(format string, args ...interface{}) {
-	getLogger().log(LevelError, fmt.Sprintf(format, args...), nil)
 }
 
 // Fatal logs an error message and exits

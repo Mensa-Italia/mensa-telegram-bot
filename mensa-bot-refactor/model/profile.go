@@ -112,7 +112,7 @@ func (d *ProfileDraft) clone() *ProfileDraft {
 // CONCURRENCY MODEL. A profile draft is touched by two independent goroutine families:
 // the Telegram update dispatcher(s) and the net/http callme webhook. To make every field
 // access data-race free, the store NEVER hands out the live *ProfileDraft it stores in the
-// map. Get / GetByToken / Update return a *snapshot copy* taken under the lock, and every
+// map. Get / Update return a *snapshot copy* taken under the lock, and every
 // mutation goes through a store method (Set, Update, SetActiveField, SetMessageID,
 // LockUser, UnlockUser, Touch) that holds mu. Callers read the snapshot freely and commit
 // changes through those methods; they must never assume a write through a returned pointer
@@ -323,24 +323,6 @@ func (s *ProfileDraftStore) UnlockUser(userID int64, token string) bool {
 func (s *ProfileDraftStore) IsLocked(userID int64) bool {
 	draft := s.Get(userID)
 	return draft != nil && draft.Locked
-}
-
-// GetByToken looks a live draft up by its callme token. Returns (userID, draft) or
-// (0, nil) when no draft holds that token. The returned draft is a snapshot copy (see Get).
-func (s *ProfileDraftStore) GetByToken(token string) (int64, *ProfileDraft) {
-	if token == "" {
-		return 0, nil
-	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	for userID, draft := range s.drafts {
-		if draft.CallmeToken == token && !draft.IsExpired() {
-			return userID, draft.clone()
-		}
-	}
-	return 0, nil
 }
 
 // Drafts is the global draft store instance.
