@@ -42,7 +42,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
@@ -412,16 +411,4 @@ func toChannelID(botAPIID int64) (int64, error) {
 		}
 		return id, nil
 	}
-}
-
-// TrimmedTokenHint helps diagnose the commonest misconfiguration without logging the token.
-func TrimmedTokenHint() string {
-	tok := os.Getenv("BOT_TOKEN")
-	if tok == "" {
-		return "BOT_TOKEN is empty"
-	}
-	if strings.TrimSpace(tok) != tok {
-		return "BOT_TOKEN has surrounding whitespace"
-	}
-	return ""
 }

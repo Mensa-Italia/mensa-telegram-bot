@@ -10,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"testing"
 	"time"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -73,15 +72,4 @@ func Start(ctx context.Context) (dsn string, terminate func(), err error) {
 	}
 
 	return dsn, terminate, nil
-}
-
-// MustStart is Start for use inside a test, skipping when Docker is unavailable.
-func MustStart(t *testing.T) string {
-	t.Helper()
-	dsn, terminate, err := Start(context.Background())
-	if err != nil {
-		t.Skipf("skipping: could not start a postgres container (is Docker running?): %v", err)
-	}
-	t.Cleanup(terminate)
-	return dsn
 }

@@ -82,7 +82,7 @@ go vet ./...
 go test -race ./...                                 # richiede Docker attivo
 ```
 
-Se tocchi `mtproto-roster/` o `mock-mensa-api/`, esegui `go build ./...` e
+Se tocchi `mock-mensa-api/`, esegui `go build ./...` e
 `go test ./...` anche lì.
 
 ## Stile

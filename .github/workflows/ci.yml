@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [mensa-bot-refactor, mock-mensa-api, mtproto-roster]
+        module: [mensa-bot-refactor, mock-mensa-api]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -90,15 +90,16 @@ jobs:
         working-directory: ${{ matrix.module }}
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-  # The sibling modules have their own go.mod and are not part of the bot's build, so they get
-  # a cheap compile check rather than being silently allowed to rot.
+  # mock-mensa-api has its own go.mod and is not part of the bot's build, so it gets a cheap
+  # compile check rather than being silently allowed to rot. Kept as a matrix: the check name
+  # "Build siblings (mock-mensa-api)" is required by the protect-main ruleset.
   build-siblings:
     name: Build siblings
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        module: [mock-mensa-api, mtproto-roster]
+        module: [mock-mensa-api]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

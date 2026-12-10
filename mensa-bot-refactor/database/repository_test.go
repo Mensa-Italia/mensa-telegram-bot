@@ -2,12 +2,14 @@ package database
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/internal/testdb"
+	"gorm.io/gorm"
 )
 
 // TestMain runs the whole package against a real, throwaway PostgreSQL container — the same
@@ -87,23 +89,9 @@ func TestUserCRUDRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
 
-	// Update.
-	got.FirstName = "Luigi"
-	if err := repo.Update(got); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	reread, _ := repo.GetByID(42)
-	if reread.FirstName != "Luigi" {
-		t.Fatalf("update not persisted: %+v", reread)
-	}
-
 	// Lookups.
 	if exists, _ := repo.Exists(42); !exists {
 		t.Fatal("Exists should be true")
-	}
-	byEmail, err := repo.GetByEmail("user@mensa.it")
-	if err != nil || byEmail == nil || byEmail.TelegramID != 42 {
-		t.Fatalf("GetByEmail: %v %+v", err, byEmail)
 	}
 
 	// Delete.
@@ -150,9 +138,22 @@ func TestGetAll(t *testing.T) {
 	}
 }
 
+// getAssoc reads one association row straight from the DB, nil if it does not exist.
+func getAssoc(userID, groupID int64) (*GroupAssociation, error) {
+	var a GroupAssociation
+	err := Get().First(&a, "user_id = ? AND group_id = ?", userID, groupID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 func newUserUnique(id int64) *User {
 	u := newUser(id)
-	// avoid the unique-ish email clashing on GetByEmail-based tests
+	// a distinct email per id, so email-based lookups never clash
 	u.MensaEmail = "user" + u.LastName + itoa(id) + "@mensa.it"
 	return u
 }
@@ -184,10 +185,9 @@ func itoa(i int64) string {
 // association referencing a non-existent user must be REJECTED.
 func TestForeignKeysAreEnforced(t *testing.T) {
 	clearAll(t)
-	assoc := NewGroupAssociationRepository()
 
 	// Neither user 777 nor group 888 exist.
-	err := assoc.Create(&GroupAssociation{UserID: 777, GroupID: 888})
+	err := Get().Create(&GroupAssociation{UserID: 777, GroupID: 888}).Error
 	if err == nil {
 		t.Fatal("creating an association with no parent rows succeeded — foreign keys are OFF")
 	}
@@ -212,7 +212,7 @@ func TestCascadeDeleteOnUser(t *testing.T) {
 	}
 
 	// Sanity: the association exists.
-	if in, _ := assoc.IsUserInGroup(10, 500); !in {
+	if rows, _ := assoc.GetUserGroups(10); len(rows) != 1 {
 		t.Fatal("association should exist before delete")
 	}
 
@@ -245,12 +245,13 @@ func TestCascadeDeleteOnGroup(t *testing.T) {
 	groups.Register(600)
 	assoc.Register(11, 600)
 
-	if err := groups.Delete(600); err != nil {
+	if err := Get().Delete(&Group{}, "group_id = ?", 600).Error; err != nil {
 		t.Fatalf("delete group: %v", err)
 	}
-	rows, _ := assoc.GetGroupUsers(600)
-	if len(rows) != 0 {
-		t.Fatalf("associations did not cascade on group delete: %d remain", len(rows))
+	var remaining int64
+	Get().Model(&GroupAssociation{}).Where("group_id = ?", 600).Count(&remaining)
+	if remaining != 0 {
+		t.Fatalf("associations did not cascade on group delete: %d remain", remaining)
 	}
 	// The user survives.
 	if u, _ := users.GetByID(11); u == nil {
@@ -258,7 +259,7 @@ func TestCascadeDeleteOnGroup(t *testing.T) {
 	}
 }
 
-func TestGroupAssociationPromoteDemote(t *testing.T) {
+func TestGroupAssociationPromote(t *testing.T) {
 	clearAll(t)
 	users := NewUserRepository()
 	assoc := NewGroupAssociationRepository()
@@ -271,17 +272,9 @@ func TestGroupAssociationPromoteDemote(t *testing.T) {
 	if err := assoc.PromoteToAdmin(20, 700); err != nil {
 		t.Fatalf("promote: %v", err)
 	}
-	got, _ := assoc.Get(20, 700)
-	if got == nil || !got.IsGroupAdmin {
-		t.Fatalf("expected group admin flag set: %+v", got)
-	}
-
-	if err := assoc.DemoteFromAdmin(20, 700); err != nil {
-		t.Fatalf("demote: %v", err)
-	}
-	got, _ = assoc.Get(20, 700)
-	if got == nil || got.IsGroupAdmin {
-		t.Fatalf("expected group admin flag cleared: %+v", got)
+	rows, _ := assoc.GetUserGroups(20)
+	if len(rows) != 1 || !rows[0].IsGroupAdmin {
+		t.Fatalf("expected group admin flag set: %+v", rows)
 	}
 }
 
@@ -330,15 +323,15 @@ func TestMigrateGroupIDToFreshTarget(t *testing.T) {
 	}
 
 	for _, userID := range []int64{30, 31} {
-		if got, _ := assoc.Get(userID, newID); got == nil {
+		if got, _ := getAssoc(userID, newID); got == nil {
 			t.Errorf("user %d has no association under the new id", userID)
 		}
-		if got, _ := assoc.Get(userID, oldID); got != nil {
+		if got, _ := getAssoc(userID, oldID); got != nil {
 			t.Errorf("user %d still has an association under the old id", userID)
 		}
 	}
 
-	got, _ := assoc.Get(31, newID)
+	got, _ := getAssoc(31, newID)
 	if got == nil || !got.IsGroupAdmin {
 		t.Errorf("admin flag lost in migration: %+v", got)
 	}
@@ -374,7 +367,7 @@ func TestMigrateGroupIDMergesIntoExistingTarget(t *testing.T) {
 	}
 
 	for _, userID := range []int64{40, 41, 42} {
-		if got, _ := assoc.Get(userID, newID); got == nil {
+		if got, _ := getAssoc(userID, newID); got == nil {
 			t.Errorf("user %d is missing from the merged group", userID)
 		}
 	}
@@ -405,7 +398,7 @@ func TestMigrateGroupIDNeverDemotes(t *testing.T) {
 		t.Fatalf("MigrateGroupID: %v", err)
 	}
 
-	got, _ := assoc.Get(50, newID)
+	got, _ := getAssoc(50, newID)
 	if got == nil || !got.IsGroupAdmin {
 		t.Errorf("migration demoted an admin: %+v", got)
 	}
@@ -468,23 +461,6 @@ func TestGetUnsyncedGroupIDs(t *testing.T) {
 	ids, _ = users.GetUnsyncedGroupIDs()
 	if len(ids) != 1 || ids[0] != 71 {
 		t.Fatalf("after stamping user 70, got %v, want [71]", ids)
-	}
-}
-
-func TestDeleteAllForUser(t *testing.T) {
-	clearAll(t)
-	users := NewUserRepository()
-	assoc := NewGroupAssociationRepository()
-	users.Create(newUser(22))
-	assoc.Register(22, 900)
-	assoc.Register(22, 901)
-
-	if err := assoc.DeleteAllForUser(22); err != nil {
-		t.Fatalf("DeleteAllForUser: %v", err)
-	}
-	rows, _ := assoc.GetUserGroups(22)
-	if len(rows) != 0 {
-		t.Fatalf("DeleteAllForUser left %d rows", len(rows))
 	}
 }
 

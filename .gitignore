@@ -186,6 +186,5 @@ git-crypt-key
 /mensa-bot-refactor/mensa-bot
 # Tolgee on-disk fallback cache.
 tolgee-cache.json
-# Locally built binaries of the helper modules
-/mtproto-roster/mtproto-roster
-/mtproto-roster/diag/diag
+# Locally built binary of the mock API module
+/mock-mensa-api/mock-mensa-api

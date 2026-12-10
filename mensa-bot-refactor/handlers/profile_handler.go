@@ -112,7 +112,7 @@ func startRegistration(ctx context.Context, chatID, userID int64, lang string, t
 	if msg != nil {
 		// Commit through the store, not through the shared pointer: once Set stored the
 		// draft it belongs to the store's lock.
-		model.Drafts.SetMessageID(userID, msg.ID)
+		model.Drafts.Update(userID, func(d *model.ProfileDraft) { d.MessageID = msg.ID })
 	}
 }
 
@@ -282,7 +282,7 @@ func handleSubmit(ctx context.Context, chatID, userID int64, draft *model.Profil
 
 	// AWAITING_APPROVAL: lock the draft against the issued token. From here on, only the
 	// Mensa app callback (server/callme_handler.go) can move the flow forward.
-	model.Drafts.SetActiveField(userID, model.FieldNone)
+	model.Drafts.Update(userID, func(d *model.ProfileDraft) { d.ActiveField = model.FieldNone })
 	if !model.Drafts.LockUser(userID, token) {
 		// The draft expired between Get and LockUser.
 		logger.Warn("Draft vanished before it could be locked", map[string]interface{}{"user_id": userID})
@@ -298,7 +298,7 @@ func handleSubmit(ctx context.Context, chatID, userID int64, draft *model.Profil
 	// Retire the keyboard: no button may be pressed while we wait for the app.
 	if draft.MessageID > 0 {
 		tb.DeleteMessage(ctx, chatID, draft.MessageID)
-		model.Drafts.SetMessageID(userID, 0)
+		model.Drafts.Update(userID, func(d *model.ProfileDraft) { d.MessageID = 0 })
 	}
 
 	tb.Send(ctx, chatID, tolgee.T("telegrambot.conversation.awaitappinteraction", lang))

@@ -12,8 +12,7 @@ import (
 // captureEntry swaps the default logger for one writing to a temp file, runs fn, and returns
 // the single log entry it produced.
 //
-// It sets defaultLogger directly rather than going through Init, which is guarded by a
-// sync.Once and would therefore only ever work for the first test in the package.
+// It sets defaultLogger directly so the output can be redirected to a file.
 func captureEntry(t *testing.T, fn func()) LogEntry {
 	t.Helper()
 
@@ -67,9 +66,7 @@ func TestCallerPointsAtTheCallSite(t *testing.T) {
 }
 
 // TestCallerIsCorrectForEveryEntryPoint locks in the invariant that callerSkip depends on:
-// every exported entry point sits exactly ONE frame above (*Logger).log. The formatted
-// variants used to delegate to Info/Warn/Error, putting them two frames up and silently
-// mis-attributing their call sites.
+// every exported entry point sits exactly ONE frame above (*Logger).log.
 func TestCallerIsCorrectForEveryEntryPoint(t *testing.T) {
 	cases := []struct {
 		name string
@@ -79,10 +76,6 @@ func TestCallerIsCorrectForEveryEntryPoint(t *testing.T) {
 		{"Info", func(m string) { Info(m) }},
 		{"Warn", func(m string) { Warn(m) }},
 		{"Error", func(m string) { Error(m) }},
-		{"Debugf", func(m string) { Debugf("%s", m) }},
-		{"Infof", func(m string) { Infof("%s", m) }},
-		{"Warnf", func(m string) { Warnf("%s", m) }},
-		{"Errorf", func(m string) { Errorf("%s", m) }},
 	}
 
 	for _, tc := range cases {
@@ -122,21 +115,6 @@ func TestCallerInsideGoroutine(t *testing.T) {
 	})
 
 	assertCaller(t, entry, wantLine)
-}
-
-// TestFormattedMessageIsRendered checks that flattening the *f variants onto log did not
-// break the formatting itself.
-//
-// Fatalf is deliberately untested: it calls os.Exit and would terminate the test binary. It
-// was flattened the same way and for the same reason as the variants covered above.
-func TestFormattedMessageIsRendered(t *testing.T) {
-	entry := captureEntry(t, func() {
-		Infof("member %d joined %s", 42, "group")
-	})
-
-	if entry.Message != "member 42 joined group" {
-		t.Errorf("message = %q, want %q", entry.Message, "member 42 joined group")
-	}
 }
 
 // TestLevelFilteringStillApplies makes sure moving the caller lookup did not disturb the
@@ -195,4 +173,35 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(digits)
+}
+
+// TestInitAfterFirstLogStillAppliesLevel: logging before Init must not freeze the level.
+// The old sync.Once-guarded Init silently ignored LOG_LEVEL once anything had logged first.
+func TestInitAfterFirstLogStillAppliesLevel(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "log-*.jsonl")
+	if err != nil {
+		t.Fatalf("creating temp log file: %v", err)
+	}
+	defer f.Close()
+
+	prev := defaultLogger
+	defaultLogger = &Logger{level: LevelInfo, output: f}
+	t.Cleanup(func() { defaultLogger = prev })
+
+	Info("before init")
+	Init("error")
+	Warn("must be filtered out")
+	Error("must be kept")
+
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatalf("reading log file: %v", err)
+	}
+	out := string(data)
+	if !strings.Contains(out, "before init") || !strings.Contains(out, "must be kept") {
+		t.Errorf("expected entries missing from output:\n%s", out)
+	}
+	if strings.Contains(out, "must be filtered out") {
+		t.Errorf("Init(\"error\") after the first log did not raise the level:\n%s", out)
+	}
 }
