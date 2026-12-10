@@ -128,6 +128,7 @@ Chi non è admin non riceve alcuna risposta. Gli admin vengono inizializzati da
 | `/sweep_preview` | Esegue subito una pulizia in dry-run e riporta chi verrebbe rimosso.     |
 | `/pending`       | Elenca le rimozioni dai gruppi che `/elimina` non ha ancora completato.  |
 | `/groups`        | Elenca tutti i gruppi, se il bot vi è admin e i rispettivi membri.       |
+| `/enumerate`     | Rilegge via MTProto i membri dei gruppi (o di uno: `/enumerate -100…`).  |
 
 Gli stessi admin ricevono avvisi su Telegram quando serve l'intervento di una
 persona: un circuit breaker scattato, una pulizia fallita, l'API Mensa non in

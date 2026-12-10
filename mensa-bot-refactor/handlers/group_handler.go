@@ -237,21 +237,17 @@ func MyChatMemberHandler(ctx context.Context, b *bot.Bot, update *models.Update)
 // Best-effort by design: a failure here must never stop the bot joining a group. The members
 // stay invisible, which is exactly the status quo before this ran.
 func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
-	if !mtproto.Configured() {
-		// Not an error: the bot works without MTProto, it just cannot see members who never
-		// issued a join request. Warn, because that is a silent and surprising degradation.
-		logger.Warn("Group enumeration skipped: MTProto is not configured (TG_API_ID/TG_API_HASH). "+
-			"Members who were already in this group will stay invisible to /elimina, /profilo and the cleanup sweep",
-			map[string]interface{}{"group_id": groupID})
-		return
-	}
-
-	members, err := mtproto.Enumerate(ctx, groupID)
-	if err != nil {
+	if _, err := groupEnumerate(ctx, groupID); err != nil {
 		switch {
+		case errors.Is(err, mtproto.ErrNotConfigured):
+			// Not an error: the bot works without MTProto, it just cannot see members who never
+			// issued a join request. Warn, because that is a silent and surprising degradation.
+			logger.Warn("Group enumeration skipped: MTProto is not configured (TG_API_ID/TG_API_HASH). "+
+				"Members who were already in this group will stay invisible to /elimina, /profilo and the cleanup sweep",
+				map[string]interface{}{"group_id": groupID})
 		case errors.Is(err, mtproto.ErrAdminRequired):
 			// Should not happen on the `promoted` branch, but harmless if it does: the next
-			// promotion event retries.
+			// promotion event (or /enumerate) retries.
 			logger.Warn("Group enumeration skipped: not an administrator yet", map[string]interface{}{
 				"group_id": groupID,
 			})
@@ -259,15 +255,15 @@ func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
 			// A hard stop, deliberately. A hidden list means any enumeration is PARTIAL, and a
 			// partial list would later classify verified members as unprofiled.
 			logger.Error("Group enumeration REFUSED: the participant list is hidden, so any read "+
-				"would be incomplete. Ask the group admins to unhide members, then re-promote the bot",
+				"would be incomplete. Ask the group admins to unhide members, then run /enumerate",
 				map[string]interface{}{"group_id": groupID})
 		case errors.Is(err, mtproto.ErrLegacyBasicGroup):
 			// Expected and permanent, so WARN rather than ERROR: no retry will ever help and
 			// there is nothing the bot can do. The fix is human — upgrade the chat — and
 			// Telegram re-runs this handler against the new supergroup id when that happens.
 			logger.Warn("Group enumeration skipped: this is a legacy basic group, which has no "+
-				"member-list API. Ask the group admins to upgrade it to a supergroup, then "+
-				"re-promote the bot; members already inside stay invisible until then",
+				"member-list API. Ask the group admins to upgrade it to a supergroup; members "+
+				"already inside stay invisible until then",
 				map[string]interface{}{"group_id": groupID})
 		default:
 			logger.Error("Group enumeration failed", map[string]interface{}{
@@ -275,16 +271,42 @@ func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
 				"error":    err.Error(),
 			})
 		}
-		return
 	}
+}
+
+// enumerateMembers and mtprotoConfigured are the mtproto package, swappable in tests: unlike
+// the Bot API, MTProto has no fake server to point the bot at.
+var (
+	enumerateMembers  = mtproto.Enumerate
+	mtprotoConfigured = mtproto.Configured
+)
+
+// enumerationResult is what one enumeration of one group found.
+type enumerationResult struct {
+	Members      int // everyone Telegram returned, bots and deleted accounts included
+	Associated   int // registered members, now recorded in the group
+	Unregistered int // humans with no profile: the future grace-period targets
+}
+
+// groupEnumerate reads the group's full member list over MTProto and records an association
+// for every registered member in it. Shared by the promotion hook and /enumerate.
+//
+// It only ever ADDS associations. Someone recorded in the group but missing from the list is
+// left alone: removing people is the sweep's job, never a side effect of a read.
+func groupEnumerate(ctx context.Context, groupID int64) (enumerationResult, error) {
+	var res enumerationResult
+	if !mtprotoConfigured() {
+		return res, mtproto.ErrNotConfigured
+	}
+
+	members, err := enumerateMembers(ctx, groupID)
+	if err != nil {
+		return res, err
+	}
+	res.Members = len(members)
 
 	userRepo := database.NewUserRepository()
 	assocRepo := database.NewGroupAssociationRepository()
-
-	var (
-		associated   int
-		unregistered int
-	)
 
 	for _, member := range members {
 		// Bots and deleted accounts have no Mensa profile by definition.
@@ -305,7 +327,7 @@ func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
 			// These are the people the grace-period kicker will eventually target. Counting
 			// them is all this does for now — the roster and the 7-day clock are a separate
 			// piece of work (see CUTOVER.md).
-			unregistered++
+			res.Unregistered++
 			continue
 		}
 
@@ -317,15 +339,16 @@ func groupEnumerateExistingMembers(ctx context.Context, groupID int64) {
 			})
 			continue
 		}
-		associated++
+		res.Associated++
 	}
 
 	logger.Info("Group enumeration complete", map[string]interface{}{
 		"group_id":     groupID,
-		"members":      len(members),
-		"associated":   associated,
-		"unregistered": unregistered,
+		"members":      res.Members,
+		"associated":   res.Associated,
+		"unregistered": res.Unregistered,
 	})
+	return res, nil
 }
 
 // groupLabel renders a group for an admin message (HTML).
