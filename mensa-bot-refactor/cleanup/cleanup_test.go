@@ -64,6 +64,7 @@ type mockAPI struct {
 	active  map[string]bool // member_id -> is_membership_active
 	status  int             // response status (0 => 200)
 	rawBody string          // if set, returned verbatim regardless of member_id
+	perID   map[string]int  // member_id -> response status, overriding status
 	server  *httptest.Server
 }
 
@@ -79,6 +80,9 @@ func newMockAPI(t *testing.T, active map[string]bool) *mockAPI {
 		status := m.status
 		raw := m.rawBody
 		isActive := m.active[memberID]
+		if st, ok := m.perID[memberID]; ok {
+			status = st
+		}
 		m.mu.Unlock()
 
 		if status != http.StatusOK {
@@ -736,3 +740,61 @@ func TestIsGroupGoneHelper(t *testing.T) {
 type errStr string
 
 func (e errStr) Error() string { return string(e) }
+
+// ---------------------------------------------------------------------------
+// 404 from /valid: the number is unknown to the API
+// ---------------------------------------------------------------------------
+
+// TestNotFoundCountsAsExpired: in production the API answers 404 for numbers it no longer
+// knows, while everyone else gets 200. That is a definitive answer, so the member goes.
+func TestNotFoundCountsAsExpired(t *testing.T) {
+	clearDB(t)
+	insertUser(t, 700001, 71) // active
+	insertUser(t, 700002, 72) // 404
+
+	api := newMockAPI(t, map[string]bool{"71": true})
+	api.perID = map[string]int{"72": http.StatusNotFound}
+	api.arm(t)
+	t.Setenv("CLEANUP_DRY_RUN", "false")
+
+	report, err := RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if report.Expired != 1 || report.NotFound != 1 || report.Inconclusive != 0 {
+		t.Fatalf("expired=%d notFound=%d inconclusive=%d, want 1/1/0", report.Expired, report.NotFound, report.Inconclusive)
+	}
+	if len(report.NotFoundIDs) != 1 || report.NotFoundIDs[0] != 700002 {
+		t.Fatalf("NotFoundIDs = %v, want [700002]", report.NotFoundIDs)
+	}
+	if userExists(t, 700002) {
+		t.Fatal("a 404 member should have been removed")
+	}
+	if !userExists(t, 700001) {
+		t.Fatal("the active member must stay")
+	}
+}
+
+// TestNotFoundEverywhereIsInconclusive: if /valid 404s for EVERYONE, the endpoint is gone
+// (wrong API_ENDPOINT, a moved route). That must delete nobody.
+func TestNotFoundEverywhereIsInconclusive(t *testing.T) {
+	clearDB(t)
+	insertUser(t, 700011, 81)
+	insertUser(t, 700012, 82)
+
+	api := newMockAPI(t, nil)
+	api.status = http.StatusNotFound
+	api.arm(t)
+	t.Setenv("CLEANUP_DRY_RUN", "false")
+
+	report, err := RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if report.Expired != 0 || report.Inconclusive != 2 || report.Deleted != 0 {
+		t.Fatalf("expired=%d inconclusive=%d deleted=%d, want 0/2/0", report.Expired, report.Inconclusive, report.Deleted)
+	}
+	if userCount(t) != 2 {
+		t.Fatal("nobody may be deleted when /valid never answers 200")
+	}
+}

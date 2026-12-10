@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -210,5 +211,33 @@ func TestRequestVerificationNon200IsError(t *testing.T) {
 func TestMemberNumberString(t *testing.T) {
 	if MemberNumber(42).String() != "42" {
 		t.Fatalf("MemberNumber.String() = %q", MemberNumber(42).String())
+	}
+}
+
+// TestCheckMembershipValidity404IsNotFound: a 404 is the API saying it does not know the
+// number. It must be distinguishable from other failures, and carry the body for the log.
+func TestCheckMembershipValidity404IsNotFound(t *testing.T) {
+	var cap capturedRequest
+	srv := newCapturingServer(t, http.StatusNotFound, `{"error":"member not found"}`, &cap)
+	defer srv.Close()
+	t.Setenv("API_ENDPOINT", srv.URL)
+	t.Setenv("API_BEARER_TOKEN", "tok")
+
+	_, err := NewMensaAPIClient().CheckMembershipValidity(context.Background(), MemberNumber(1))
+	if !errors.Is(err, ErrMembershipNotFound) {
+		t.Fatalf("404: want ErrMembershipNotFound, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "member not found") {
+		t.Fatalf("404: the error should carry the body, got %v", err)
+	}
+
+	for _, status := range []int{http.StatusBadRequest, http.StatusInternalServerError, http.StatusUnauthorized} {
+		srv := newCapturingServer(t, status, "x", &cap)
+		t.Setenv("API_ENDPOINT", srv.URL)
+		_, err := NewMensaAPIClient().CheckMembershipValidity(context.Background(), MemberNumber(1))
+		if errors.Is(err, ErrMembershipNotFound) {
+			t.Errorf("status %d must not read as not-found", status)
+		}
+		srv.Close()
 	}
 }

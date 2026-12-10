@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -97,8 +98,11 @@ func (c *MensaAPIClient) CheckMembershipValidity(ctx context.Context, memberNumb
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w (status 404 from POST %s: %s)", ErrMembershipNotFound, c.url("valid"), bodySnippet(resp))
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("mensa api: POST %s returned status %d", c.url("valid"), resp.StatusCode)
+		return nil, fmt.Errorf("mensa api: POST %s returned status %d: %s", c.url("valid"), resp.StatusCode, bodySnippet(resp))
 	}
 
 	var result CheckValidityResponse
@@ -107,6 +111,27 @@ func (c *MensaAPIClient) CheckMembershipValidity(ctx context.Context, memberNumb
 	}
 
 	return &result, nil
+}
+
+// ErrMembershipNotFound means /valid answered 404: the API does not know (or no longer
+// knows) that membership number. In production this is what a long-lapsed member gets: the
+// same numbers that answered 400 for months started answering 404 on 2026-12-10, while
+// everyone else kept answering 200.
+//
+// It is a DEFINITIVE answer about the member, unlike a 5xx or a timeout, so the sweep may
+// treat it as "not active" — but only when the same sweep also got real 200s, because a
+// /valid path that disappears entirely would 404 for everyone too.
+var ErrMembershipNotFound = errors.New("mensa api: membership number not found")
+
+// bodySnippet reads at most 200 bytes of an error response, for the log. Without it a 4xx
+// says nothing about WHY the API refused.
+func bodySnippet(resp *http.Response) string {
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+	s := strings.TrimSpace(string(raw))
+	if s == "" {
+		return "<empty body>"
+	}
+	return s
 }
 
 // IsMembershipActive is a convenience wrapper over CheckMembershipValidity.

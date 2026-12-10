@@ -104,7 +104,8 @@ type Report struct {
 	Checked         int // members actually submitted to the API
 	Skipped         int // not sweepable (international, no member number, bot admin)
 	Inconclusive    int // API errored/timed out/returned junk -> treated as ACTIVE
-	Expired         int // conclusively expired
+	Expired         int // conclusively expired (includes NotFound)
+	NotFound        int // of Expired: /valid answered 404 (number unknown to the API)
 	Deleted         int // user rows actually deleted (0 when DryRun)
 	KickedFromGroup int // successful kicks (0 when DryRun)
 	OwnersWarned    int // expired group owners we cannot kick
@@ -116,6 +117,8 @@ type Report struct {
 	// ExpiredMembers are the members conclusively reported expired, in the order checked.
 	// Filled even when the breaker trips, so a preview can show who it would have removed.
 	ExpiredMembers []database.User
+	// NotFoundIDs are the Telegram IDs, among ExpiredMembers, whose check answered 404.
+	NotFoundIDs []int64
 }
 
 // config is resolved from the environment on every sweep, so an operator can retune the
@@ -355,6 +358,8 @@ func runOnce(ctx context.Context, forceDryRun bool) (Report, error) {
 	report.Inconclusive = stats.inconclusive
 	report.Expired = len(expired)
 	report.ExpiredMembers = expired
+	report.NotFound = len(stats.notFoundIDs)
+	report.NotFoundIDs = stats.notFoundIDs
 
 	logger.Info("cleanup: membership check complete", map[string]interface{}{
 		"total":        report.TotalMembers,
@@ -362,6 +367,7 @@ func runOnce(ctx context.Context, forceDryRun bool) (Report, error) {
 		"skipped":      report.Skipped,
 		"inconclusive": report.Inconclusive,
 		"expired":      report.Expired,
+		"not_found":    report.NotFound,
 	})
 
 	if len(expired) == 0 {
@@ -418,13 +424,29 @@ type cleanupStats struct {
 	checked      int
 	skipped      int
 	inconclusive int
+	answered     int     // well-formed 200 answers: proof that /valid itself is alive
+	notFoundIDs  []int64 // members counted as expired because /valid answered 404
 }
+
+// checkVerdict is what ONE /valid call tells us about ONE member.
+type checkVerdict int
+
+const (
+	verdictInconclusive checkVerdict = iota // we do not know: treat as ACTIVE
+	verdictActive
+	verdictExpired  // 200 with is_membership_active=false
+	verdictNotFound // 404: the API does not know the number
+)
 
 // cleanupCollectExpired checks every sweepable member against the Mensa API with bounded
 // concurrency and returns ONLY those conclusively reported as expired.
 //
-// Everything that is not a clear, well-formed "is_membership_active: false" — an error, a
-// timeout, a non-200, an empty payload — counts as ACTIVE and is left alone.
+// Expired means either a clear, well-formed "is_membership_active: false" or a 404 (the API
+// no longer knows the number). Everything else — an error, a timeout, any other non-200, an
+// empty payload — counts as ACTIVE and is left alone.
+//
+// A 404 only counts when the same sweep also got at least one well-formed 200: if /valid
+// itself moved or vanished, EVERY member would 404, and that is an outage, not an expiry.
 func cleanupCollectExpired(ctx context.Context, users []database.User, cfg cleanupConfig) ([]database.User, cleanupStats) {
 	client := api.NewMensaAPIClient()
 
@@ -434,10 +456,11 @@ func cleanupCollectExpired(ctx context.Context, users []database.User, cfg clean
 	}
 
 	var (
-		mu      sync.Mutex
-		expired []database.User
-		stats   cleanupStats
-		wg      sync.WaitGroup
+		mu       sync.Mutex
+		expired  []database.User
+		notFound []database.User
+		stats    cleanupStats
+		wg       sync.WaitGroup
 	)
 	sem := make(chan struct{}, concurrency)
 
@@ -466,35 +489,62 @@ func cleanupCollectExpired(ctx context.Context, users []database.User, cfg clean
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			active, conclusive := cleanupCheckActive(ctx, client, &user)
+			verdict := cleanupCheckActive(ctx, client, &user)
 
 			mu.Lock()
 			defer mu.Unlock()
 			stats.checked++
-			if !conclusive {
+			switch verdict {
+			case verdictInconclusive:
 				stats.inconclusive++
-				return
-			}
-			if !active {
+			case verdictActive:
+				stats.answered++
+			case verdictExpired:
+				stats.answered++
 				expired = append(expired, user)
+			case verdictNotFound:
+				notFound = append(notFound, user)
 			}
 		}()
 	}
 
 	wg.Wait()
+
+	if len(notFound) > 0 && stats.answered == 0 {
+		// Not one member got a real answer, so a 404 says nothing about the members: it
+		// is the endpoint that is missing. Fail closed.
+		stats.inconclusive += len(notFound)
+		logger.Error("cleanup: /valid answered 404 and never once 200 — the endpoint looks missing (wrong API_ENDPOINT?). Treating every 404 as INCONCLUSIVE.", map[string]interface{}{
+			"not_found": len(notFound),
+		})
+		return expired, stats
+	}
+	for _, u := range notFound {
+		stats.notFoundIDs = append(stats.notFoundIDs, u.TelegramID)
+	}
+	expired = append(expired, notFound...)
 	return expired, stats
 }
 
 // cleanupCheckActive asks the API about ONE member.
 //
-// Returns (active, conclusive). The first value is meaningful ONLY when conclusive is true.
-// conclusive==false means "we do not know" and the caller MUST treat the member as active.
-func cleanupCheckActive(ctx context.Context, client *api.MensaAPIClient, user *database.User) (active bool, conclusive bool) {
+// verdictInconclusive means "we do not know" and the caller MUST treat the member as active.
+// verdictNotFound is only provisional: the caller decides whether the sweep as a whole got
+// enough real answers to believe it.
+func cleanupCheckActive(ctx context.Context, client *api.MensaAPIClient, user *database.User) checkVerdict {
 	callCtx, cancel := context.WithTimeout(ctx, api.DefaultTimeout)
 	defer cancel()
 
 	// THE BUG THAT DELETED EVERYONE: this must be the MEMBERSHIP number, never user.TelegramID.
 	resp, err := client.CheckMembershipValidity(callCtx, api.MemberNumber(user.MemberNumber))
+	if errors.Is(err, api.ErrMembershipNotFound) {
+		logger.Info("cleanup: the Mensa API does not know this membership number (404): counting it as EXPIRED", map[string]interface{}{
+			"telegram_id":   user.TelegramID,
+			"member_number": user.MemberNumber,
+			"error":         err.Error(),
+		})
+		return verdictNotFound
+	}
 	if err != nil {
 		// FAIL CLOSED. Errors, timeouts and non-200s are NOT evidence of expiry.
 		logger.Warn("cleanup: membership check failed, treating the member as ACTIVE and skipping", map[string]interface{}{
@@ -502,14 +552,14 @@ func cleanupCheckActive(ctx context.Context, client *api.MensaAPIClient, user *d
 			"member_number": user.MemberNumber,
 			"error":         err.Error(),
 		})
-		return true, false
+		return verdictInconclusive
 	}
 	if resp == nil {
 		logger.Warn("cleanup: membership check returned no payload, treating the member as ACTIVE and skipping", map[string]interface{}{
 			"telegram_id":   user.TelegramID,
 			"member_number": user.MemberNumber,
 		})
-		return true, false
+		return verdictInconclusive
 	}
 
 	// Suspicious-payload guard. A fully zero-valued response (no username, no name, not
@@ -521,10 +571,13 @@ func cleanupCheckActive(ctx context.Context, client *api.MensaAPIClient, user *d
 			"telegram_id":   user.TelegramID,
 			"member_number": user.MemberNumber,
 		})
-		return true, false
+		return verdictInconclusive
 	}
 
-	return resp.IsMembershipActive, true
+	if resp.IsMembershipActive {
+		return verdictActive
+	}
+	return verdictExpired
 }
 
 // cleanupIsSweepable decides whether a member may be checked against the Mensa Italia API
