@@ -120,13 +120,6 @@ func (s *manualAddStore) delete(adminID int64) {
 	delete(s.drafts, adminID)
 }
 
-// ManualAddInProgress reports whether the given admin is in the middle of a
-// /manual_add wizard. Exposed so other command handlers (e.g. /start) can stay
-// out of the way if they wish; nothing is required to call it.
-func ManualAddInProgress(adminID int64) bool {
-	return manualAddDrafts.get(adminID) != nil
-}
-
 // ManualAddCancel aborts an in-flight /manual_add wizard for the given admin.
 // Returns true if a wizard was actually cancelled. The /cancel command handler
 // should call this (a cancelled admin must not be left mid-wizard).

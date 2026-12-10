@@ -65,18 +65,10 @@ var (
 	baseLanguage = DefaultBaseLanguage
 )
 
-// Load initializes the Tolgee client and fetches all translations.
-//
-// The API key may be empty: in that case the export tier is skipped and
-// translations are loaded from the CDN, then from the disk cache. Load only
-// returns an error when NO translation whatsoever could be obtained from any
-// tier — i.e. when the bot would actually render raw keys.
+// Load fetches every translation from the CDN, falling back to the disk cache. It only
+// returns an error when NO translation whatsoever could be obtained — i.e. when the bot
+// would actually render raw keys. Safe to call concurrently with T.
 func Load() error {
-	return Refresh()
-}
-
-// Refresh re-runs the whole load chain. Safe to call concurrently with T.
-func Refresh() error {
 	cached, cachedBase := loadDiskCache()
 
 	// The CDN has no language index, so the tags come from the disk cache (warm
@@ -168,17 +160,12 @@ func Refresh() error {
 	return nil
 }
 
-// T is a shorthand for GetTranslation.
-func T(key string, lang string, namedArgs ...map[string]string) string {
-	return GetTranslation(key, lang, namedArgs...)
-}
-
-// GetTranslation retrieves a translation for the given key and language.
+// T retrieves a translation for the given key and language.
 //
 // Resolution order: exact language -> language without its region suffix
 // ("it_IT" -> "it") -> base language -> the key itself. Named parameters are
 // substituted for their {placeholder} occurrences.
-func GetTranslation(key string, lang string, namedArgs ...map[string]string) string {
+func T(key string, lang string, namedArgs ...map[string]string) string {
 	mu.RLock()
 	defer mu.RUnlock()
 

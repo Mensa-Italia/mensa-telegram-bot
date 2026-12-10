@@ -291,11 +291,6 @@ func (r *GroupRepository) MemberCounts() (map[int64]int, error) {
 	return counts, err
 }
 
-// Create creates a new group row. Fails on a duplicate group ID; prefer Register.
-func (r *GroupRepository) Create(group *Group) error {
-	return Get().Create(group).Error
-}
-
 // Register idempotently registers a group the bot has been added to.
 func (r *GroupRepository) Register(groupID int64) error {
 	return Get().Clauses(clause.OnConflict{DoNothing: true}).

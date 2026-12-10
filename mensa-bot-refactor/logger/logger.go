@@ -69,19 +69,6 @@ func Init(levelStr string) {
 	})
 }
 
-// SetLevel changes the log level
-func SetLevel(levelStr string) {
-	if defaultLogger == nil {
-		Init(levelStr)
-		return
-	}
-	if l, ok := levelFromString[strings.ToLower(levelStr)]; ok {
-		defaultLogger.mu.Lock()
-		defaultLogger.level = l
-		defaultLogger.mu.Unlock()
-	}
-}
-
 // getLogger returns the default logger, initializing if necessary
 func getLogger() *Logger {
 	if defaultLogger == nil {
@@ -205,32 +192,6 @@ func Errorf(format string, args ...interface{}) {
 	getLogger().log(LevelError, fmt.Sprintf(format, args...), nil)
 }
 
-// WithFields creates a log entry with additional fields
-func WithFields(fields map[string]interface{}) *FieldLogger {
-	return &FieldLogger{fields: fields}
-}
-
-// FieldLogger allows logging with predefined fields
-type FieldLogger struct {
-	fields map[string]interface{}
-}
-
-func (fl *FieldLogger) Debug(msg string) {
-	getLogger().log(LevelDebug, msg, fl.fields)
-}
-
-func (fl *FieldLogger) Info(msg string) {
-	getLogger().log(LevelInfo, msg, fl.fields)
-}
-
-func (fl *FieldLogger) Warn(msg string) {
-	getLogger().log(LevelWarn, msg, fl.fields)
-}
-
-func (fl *FieldLogger) Error(msg string) {
-	getLogger().log(LevelError, msg, fl.fields)
-}
-
 // Fatal logs an error message and exits
 func Fatal(msg string, fields ...map[string]interface{}) {
 	var f map[string]interface{}
@@ -238,12 +199,5 @@ func Fatal(msg string, fields ...map[string]interface{}) {
 		f = fields[0]
 	}
 	getLogger().log(LevelError, msg, f)
-	os.Exit(1)
-}
-
-// Fatalf logs a formatted error message and exits. Calls log directly, not Fatal, for the
-// same frame-depth reason as Infof and friends.
-func Fatalf(format string, args ...interface{}) {
-	getLogger().log(LevelError, fmt.Sprintf(format, args...), nil)
 	os.Exit(1)
 }

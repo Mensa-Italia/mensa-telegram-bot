@@ -189,3 +189,4 @@ tolgee-cache.json
 # Locally built binaries of the helper modules
 /mtproto-roster/mtproto-roster
 /mtproto-roster/diag/diag
+/mock-mensa-api/mock-mensa-api

@@ -134,16 +134,6 @@ func bodySnippet(resp *http.Response) string {
 	return s
 }
 
-// IsMembershipActive is a convenience wrapper over CheckMembershipValidity.
-// The bool is only meaningful when err == nil.
-func (c *MensaAPIClient) IsMembershipActive(ctx context.Context, memberNumber MemberNumber) (bool, error) {
-	result, err := c.CheckMembershipValidity(ctx, memberNumber)
-	if err != nil {
-		return false, err
-	}
-	return result.IsMembershipActive, nil
-}
-
 // ErrMemberNotFound means the Mensa API gave a DEFINITIVE answer: no member exists with
 // that (email, membership number) pair.
 //

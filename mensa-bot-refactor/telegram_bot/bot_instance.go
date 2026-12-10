@@ -32,14 +32,6 @@ func Get() (*bot.Bot, error) {
 	return instance, nil
 }
 
-// MustGet returns the bot instance or panics if not initialized.
-func MustGet() *bot.Bot {
-	if instance == nil {
-		panic(ErrNotInitialized)
-	}
-	return instance
-}
-
 // Every message the bot sends is parsed as HTML.
 //
 // The translations are authored with formatting (bold, <code>, links), which rendered as
@@ -73,33 +65,6 @@ func SendWithKeyboard(ctx context.Context, chatID int64, message string, keyboar
 		ChatID:      chatID,
 		Text:        message,
 		ParseMode:   parseMode,
-		ReplyMarkup: keyboard,
-	})
-}
-
-// EditMessageText edits an existing message's text.
-func EditMessageText(ctx context.Context, chatID int64, messageID int, text string) (*models.Message, error) {
-	b, err := Get()
-	if err != nil {
-		return nil, err
-	}
-	return b.EditMessageText(ctx, &bot.EditMessageTextParams{
-		ChatID:    chatID,
-		MessageID: messageID,
-		Text:      text,
-		ParseMode: parseMode,
-	})
-}
-
-// EditMessageKeyboard edits an existing message's inline keyboard
-func EditMessageKeyboard(ctx context.Context, chatID int64, messageID int, keyboard *models.InlineKeyboardMarkup) (*models.Message, error) {
-	b, err := Get()
-	if err != nil {
-		return nil, err
-	}
-	return b.EditMessageReplyMarkup(ctx, &bot.EditMessageReplyMarkupParams{
-		ChatID:      chatID,
-		MessageID:   messageID,
 		ReplyMarkup: keyboard,
 	})
 }
@@ -244,18 +209,6 @@ func ApproveJoinRequest(ctx context.Context, chatID, userID int64) (bool, error)
 		return false, err
 	}
 	return b.ApproveChatJoinRequest(ctx, &bot.ApproveChatJoinRequestParams{
-		ChatID: chatID,
-		UserID: userID,
-	})
-}
-
-// DeclineJoinRequest declines a user's request to join a chat.
-func DeclineJoinRequest(ctx context.Context, chatID, userID int64) (bool, error) {
-	b, err := Get()
-	if err != nil {
-		return false, err
-	}
-	return b.DeclineChatJoinRequest(ctx, &bot.DeclineChatJoinRequestParams{
 		ChatID: chatID,
 		UserID: userID,
 	})
