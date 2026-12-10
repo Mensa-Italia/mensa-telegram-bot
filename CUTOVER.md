@@ -189,7 +189,7 @@ to return.
 ## Open
 
 - The enumeration is proven on a 4-member test supergroup only. One counting run against one
-  real Mensa group is needed to confirm size handling. See `mtproto-roster/README.md`.
+  real Mensa group (`/enumerate`) is needed to confirm size handling.
 
 ## Not open
 
