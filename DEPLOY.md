@@ -127,7 +127,7 @@ Set these where you deploy (Portainer's stack env, or your shell):
 | -------- | -------- | ----- |
 | `API_ENDPOINT` | yes | Mensa membership API base URL, e.g. `https://svc.mensa.it/api/cs/exapp` |
 | `CALLME_BASE_URL` | yes | **public** origin + `/callme_api` — `https://telegrambot.svc.mensa.it/callme_api`; anything else 404s every approval |
-| `ADMIN_TELEGRAM_IDS` | no | comma-separated. These admins can use `/manual_add`, `/sweep_preview` and `/pending`, and receive alerts. Each admin must press Start on the bot once, or Telegram refuses the DMs. Blank disables all of that |
+| `ADMIN_TELEGRAM_IDS` | no | comma-separated. These admins can use `/manual_add`, `/sweep_preview`, `/pending`, `/groups` and `/enumerate`, and receive alerts. Each admin must press Start on the bot once, or Telegram refuses the DMs. Blank disables all of that |
 | `MENSA_BOT_IMAGE` | no | defaults to `:latest` |
 | `CLEANUP_DRY_RUN` | no | **defaults to `true`** — read below before changing |
 
