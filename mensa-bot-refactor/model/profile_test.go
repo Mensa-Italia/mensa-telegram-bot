@@ -47,26 +47,6 @@ func TestGetReturnsSnapshot(t *testing.T) {
 	}
 }
 
-func TestActiveFieldAndMessageID(t *testing.T) {
-	s := NewProfileDraftStore()
-	setLiveDraft(s, 1)
-
-	if !s.SetActiveField(1, FieldEmail) {
-		t.Fatal("SetActiveField should succeed on a live draft")
-	}
-	if !s.SetMessageID(1, 99) {
-		t.Fatal("SetMessageID should succeed")
-	}
-	got := s.Get(1)
-	if got.ActiveField != FieldEmail || got.MessageID != 99 {
-		t.Fatalf("field/message id not persisted: %+v", got)
-	}
-
-	if s.SetActiveField(404, FieldEmail) {
-		t.Fatal("SetActiveField on a missing draft should return false")
-	}
-}
-
 func TestUpdate(t *testing.T) {
 	s := NewProfileDraftStore()
 	setLiveDraft(s, 1)
@@ -226,8 +206,7 @@ func TestConcurrentAccess(t *testing.T) {
 			uid := int64(w % 4)
 			for i := 0; i < iterations; i++ {
 				s.Set(uid, &ProfileDraft{Email: strp("x@mensa.it")})
-				s.SetActiveField(uid, FieldEmail)
-				s.SetMessageID(uid, i)
+				s.Update(uid, func(d *ProfileDraft) { d.ActiveField = FieldEmail; d.MessageID = i })
 				s.Update(uid, func(d *ProfileDraft) { d.FirstName = strp("N") })
 				s.Touch(uid)
 				tok := "tok"

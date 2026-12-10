@@ -50,11 +50,6 @@ func New() *Server {
 	if addr == "" {
 		addr = DefaultAddr
 	}
-	return NewWithAddr(addr)
-}
-
-// NewWithAddr builds the HTTP server on an explicit bind address.
-func NewWithAddr(addr string) *Server {
 	s := &Server{addr: addr}
 
 	mux := http.NewServeMux()

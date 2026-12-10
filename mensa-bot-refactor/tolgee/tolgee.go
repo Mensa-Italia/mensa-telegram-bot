@@ -16,6 +16,8 @@ package tolgee
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,18 +25,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-resty/resty/v2"
-
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
 )
 
 // Language represents a language configuration from Tolgee.
 type Language struct {
-	Id           int               `json:"id"`
-	Name         string            `json:"name"`
 	Tag          string            `json:"tag"`
-	OriginalName string            `json:"originalName"`
-	FlagEmoji    string            `json:"flagEmoji"`
 	Base         bool              `json:"base"`
 	Translations map[string]string `json:"translations"`
 }
@@ -91,9 +87,9 @@ func Load() error {
 			base = lang.Tag
 		}
 
-		tr, source := fetchTranslationsFor(lang.Tag)
+		tr, source := fetchFromCDN(lang.Tag), "tolgee-cdn"
 		if len(tr) == 0 {
-			// Tier 3: the last successful load, persisted on disk.
+			// Fallback: the last successful load, persisted on disk.
 			if c, ok := cached[lang.Tag]; ok && len(c.Translations) > 0 {
 				tr = c.Translations
 				source = "disk-cache"
@@ -274,19 +270,10 @@ func EscapeHTML(s string) string {
 }
 
 func anyTag(m map[string]Language) string {
-	tags := make([]string, 0, len(m))
-	for tag := range m {
-		tags = append(tags, tag)
+	if tags := sortedKeys(m); len(tags) > 0 {
+		return tags[0]
 	}
-	sort.Strings(tags)
-	if len(tags) == 0 {
-		return DefaultBaseLanguage
-	}
-	return tags[0]
-}
-
-func httpClient() *resty.Client {
-	return resty.New().SetTimeout(httpTimeout)
+	return DefaultBaseLanguage
 }
 
 // fallbackLanguageList decides WHICH languages to ask the CDN for: the disk
@@ -310,32 +297,8 @@ func fallbackLanguageList(cached map[string]Language, cachedBase string) []Langu
 	return langs
 }
 
-// fetchTranslationsFor loads one language from the CDN. It returns an empty map
-// on failure, logged with the language and the cause; the caller then falls
-// back to the disk cache.
-func fetchTranslationsFor(tag string) (map[string]string, string) {
-	tr, err := fetchFromCDN(tag)
-	switch {
-	case err != nil:
-		logger.Warn("Tolgee: CDN fetch failed", map[string]interface{}{
-			"language": tag,
-			"url":      cdnURL(tag),
-			"error":    err.Error(),
-		})
-	case len(tr) == 0:
-		logger.Warn("Tolgee: CDN returned no translations", map[string]interface{}{
-			"language": tag,
-			"url":      cdnURL(tag),
-		})
-	default:
-		return tr, "tolgee-cdn"
-	}
-
-	return nil, ""
-}
-
 // ---------------------------------------------------------------------------
-// tier 1: the Tolgee CDN
+// the Tolgee CDN
 // ---------------------------------------------------------------------------
 
 // cdnURL builds https://cdn.tolg.ee/<project>/<lang>.json.
@@ -352,15 +315,42 @@ func cdnURL(tag string) string {
 	return strings.TrimRight(base, "/") + "/" + tag + ".json"
 }
 
-func fetchFromCDN(tag string) (map[string]string, error) {
-	resp, err := httpClient().R().Get(cdnURL(tag))
+var cdnClient = &http.Client{Timeout: httpTimeout}
+
+// fetchFromCDN loads one language from the CDN. It returns nil on failure, logged with the
+// language and the cause; the caller then falls back to the disk cache.
+func fetchFromCDN(tag string) map[string]string {
+	url := cdnURL(tag)
+	tr, err := func() (map[string]string, error) {
+		resp, err := cdnClient.Get(url)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return nil, fmt.Errorf("CDN returned HTTP %d", resp.StatusCode)
+		}
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+		return decodeTranslations(body)
+	}()
 	if err != nil {
-		return nil, err
+		logger.Warn("Tolgee: CDN fetch failed", map[string]interface{}{
+			"language": tag,
+			"url":      url,
+			"error":    err.Error(),
+		})
+		return nil
 	}
-	if resp.IsError() {
-		return nil, fmt.Errorf("CDN returned HTTP %d", resp.StatusCode())
+	if len(tr) == 0 {
+		logger.Warn("Tolgee: CDN returned no translations", map[string]interface{}{
+			"language": tag,
+			"url":      url,
+		})
 	}
-	return decodeTranslations(resp.Body())
+	return tr
 }
 
 // decodeTranslations accepts both the flat map the export produces and a nested
@@ -397,7 +387,7 @@ func flatten(prefix string, in map[string]interface{}, out map[string]string) {
 }
 
 // ---------------------------------------------------------------------------
-// tier 3: the on-disk cache
+// the on-disk cache
 // ---------------------------------------------------------------------------
 
 type diskCache struct {

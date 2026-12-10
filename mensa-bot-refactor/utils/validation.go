@@ -5,16 +5,10 @@ import (
 	"strings"
 )
 
+var mensaEmailRe = regexp.MustCompile(`^[a-z]+\.[a-z]+[0-9]{0,2}@mensa\.it$`)
+
 // IsValidMensaEmail validates email format for Mensa Italy
-// Accepts format: nome.cognome@mensa.it or nome.cognome123@mensa.it
+// Accepts nome.cognome@mensa.it, optionally with up to two digits: nome.cognome12@mensa.it
 func IsValidMensaEmail(email string) bool {
-	email = strings.ToLower(strings.TrimSpace(email))
-
-	if !strings.HasSuffix(email, "@mensa.it") {
-		return false
-	}
-
-	regex := `^[a-z]+\.[a-z]+[0-9]{0,2}@mensa\.it$`
-	re := regexp.MustCompile(regex)
-	return re.MatchString(email)
+	return mensaEmailRe.MatchString(strings.ToLower(strings.TrimSpace(email)))
 }

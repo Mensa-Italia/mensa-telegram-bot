@@ -690,11 +690,8 @@ func cleanupRemoveMember(ctx context.Context, user database.User, cfg cleanupCon
 		if ctx.Err() != nil {
 			return
 		}
-		switch cleanupHandleGroup(ctx, user, assoc.GroupID, cfg, report) {
-		case groupOutcomeFailed:
+		if !cleanupHandleGroup(ctx, user, assoc.GroupID, cfg, report) {
 			groupsResolved = false
-		case groupOutcomeKicked, groupOutcomeOwnerWarned, groupOutcomeGone:
-			// resolved
 		}
 	}
 
@@ -736,16 +733,8 @@ func cleanupRemoveMember(ctx context.Context, user database.User, cfg cleanupCon
 	logger.Info("cleanup: DELETED member with expired membership", audit)
 }
 
-type groupOutcome int
-
-const (
-	groupOutcomeKicked groupOutcome = iota
-	groupOutcomeOwnerWarned
-	groupOutcomeGone   // the chat is unreachable / the bot is not in it: nothing to do
-	groupOutcomeFailed // transient: retry next sweep
-)
-
-// cleanupHandleGroup removes ONE expired member from ONE group.
+// cleanupHandleGroup removes ONE expired member from ONE group. It reports whether the group
+// is resolved; false means a transient failure, and the next sweep retries.
 //
 // The Telegram work is membership.RemoveFromGroup, shared with /elimina. This wrapper adds
 // what is specific to the sweep: its report, its audit log lines, and dropping the stale
@@ -755,7 +744,7 @@ const (
 //	administrator  -> demote first, then kick
 //	left / banned  -> already out; nothing is sent (an admin's ban is never lifted)
 //	anything else  -> kick (ban + unban, i.e. a kick, not a permaban)
-func cleanupHandleGroup(ctx context.Context, user database.User, groupID int64, cfg cleanupConfig, report *Report) groupOutcome {
+func cleanupHandleGroup(ctx context.Context, user database.User, groupID int64, cfg cleanupConfig, report *Report) bool {
 	fields := map[string]interface{}{
 		"telegram_id": user.TelegramID,
 		"group_id":    groupID,
@@ -784,17 +773,17 @@ func cleanupHandleGroup(ctx context.Context, user database.User, groupID int64, 
 				logger.Warn("cleanup: could not drop the stale association", fields)
 			}
 		}
-		return groupOutcomeGone
+		return true
 
 	case membership.Failed:
 		// Covers both an unreadable role (kicking blind would skip the required demote) and
 		// a failed kick. Either way the row is kept and the next sweep retries.
 		logger.Error("cleanup: FAILED to remove the member from the group, will retry next sweep", fields)
-		return groupOutcomeFailed
+		return false
 
 	case membership.AlreadyOut:
 		logger.Info("cleanup: member is no longer in the group (left or banned), nothing to do", fields)
-		return groupOutcomeGone
+		return true
 
 	case membership.OwnerWarned:
 		report.OwnersWarned++
@@ -802,21 +791,21 @@ func cleanupHandleGroup(ctx context.Context, user database.User, groupID int64, 
 		if cfg.dryRun {
 			logger.Info("cleanup: [DRY RUN] would warn the group about its expired owner", fields)
 		}
-		return groupOutcomeOwnerWarned
+		return true
 	}
 
 	// Kicked.
 	if cfg.dryRun {
 		fields["would_demote_first"] = res.Role == models.ChatMemberTypeAdministrator
 		logger.Info("cleanup: [DRY RUN] would kick the member from the group", fields)
-		return groupOutcomeKicked
+		return true
 	}
 	if res.DemoteFailed {
 		logger.Warn("cleanup: could not demote the member, the kick went through anyway", fields)
 	}
 	report.KickedFromGroup++
 	logger.Info("cleanup: kicked the expired member from the group", fields)
-	return groupOutcomeKicked
+	return true
 }
 
 // ---------------------------------------------------------------------------

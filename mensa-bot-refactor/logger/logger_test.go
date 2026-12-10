@@ -12,8 +12,7 @@ import (
 // captureEntry swaps the default logger for one writing to a temp file, runs fn, and returns
 // the single log entry it produced.
 //
-// It sets defaultLogger directly rather than going through Init, which is guarded by a
-// sync.Once and would therefore only ever work for the first test in the package.
+// It sets defaultLogger directly so the output can be redirected to a file.
 func captureEntry(t *testing.T, fn func()) LogEntry {
 	t.Helper()
 
@@ -174,4 +173,35 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(digits)
+}
+
+// TestInitAfterFirstLogStillAppliesLevel: logging before Init must not freeze the level.
+// The old sync.Once-guarded Init silently ignored LOG_LEVEL once anything had logged first.
+func TestInitAfterFirstLogStillAppliesLevel(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "log-*.jsonl")
+	if err != nil {
+		t.Fatalf("creating temp log file: %v", err)
+	}
+	defer f.Close()
+
+	prev := defaultLogger
+	defaultLogger = &Logger{level: LevelInfo, output: f}
+	t.Cleanup(func() { defaultLogger = prev })
+
+	Info("before init")
+	Init("error")
+	Warn("must be filtered out")
+	Error("must be kept")
+
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatalf("reading log file: %v", err)
+	}
+	out := string(data)
+	if !strings.Contains(out, "before init") || !strings.Contains(out, "must be kept") {
+		t.Errorf("expected entries missing from output:\n%s", out)
+	}
+	if strings.Contains(out, "must be filtered out") {
+		t.Errorf("Init(\"error\") after the first log did not raise the level:\n%s", out)
+	}
 }

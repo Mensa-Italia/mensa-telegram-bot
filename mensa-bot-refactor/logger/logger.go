@@ -50,31 +50,20 @@ type Logger struct {
 	output *os.File
 }
 
-var (
-	defaultLogger *Logger
-	once          sync.Once
-)
+// defaultLogger is usable before Init (at info level), so packages that log during tests or
+// before main configures it never hit a nil logger.
+var defaultLogger = &Logger{level: LevelInfo, output: os.Stdout}
 
-// Init initializes the default logger with the specified log level
+// Init sets the log level from LOG_LEVEL ("debug", "info", "warn", "error"; anything else
+// means info).
 func Init(levelStr string) {
-	once.Do(func() {
-		level := LevelInfo // default
-		if l, ok := levelFromString[strings.ToLower(levelStr)]; ok {
-			level = l
-		}
-		defaultLogger = &Logger{
-			level:  level,
-			output: os.Stdout,
-		}
-	})
-}
-
-// getLogger returns the default logger, initializing if necessary
-func getLogger() *Logger {
-	if defaultLogger == nil {
-		Init("info")
+	level := LevelInfo
+	if l, ok := levelFromString[strings.ToLower(levelStr)]; ok {
+		level = l
 	}
-	return defaultLogger
+	defaultLogger.mu.Lock()
+	defaultLogger.level = level
+	defaultLogger.mu.Unlock()
 }
 
 // callerSkip is the stack depth, counted from log's own frame, of the code that actually
@@ -137,7 +126,7 @@ func Debug(msg string, fields ...map[string]interface{}) {
 	if len(fields) > 0 {
 		f = fields[0]
 	}
-	getLogger().log(LevelDebug, msg, f)
+	defaultLogger.log(LevelDebug, msg, f)
 }
 
 // Info logs an info message
@@ -146,7 +135,7 @@ func Info(msg string, fields ...map[string]interface{}) {
 	if len(fields) > 0 {
 		f = fields[0]
 	}
-	getLogger().log(LevelInfo, msg, f)
+	defaultLogger.log(LevelInfo, msg, f)
 }
 
 // Warn logs a warning message
@@ -155,7 +144,7 @@ func Warn(msg string, fields ...map[string]interface{}) {
 	if len(fields) > 0 {
 		f = fields[0]
 	}
-	getLogger().log(LevelWarn, msg, f)
+	defaultLogger.log(LevelWarn, msg, f)
 }
 
 // Error logs an error message
@@ -164,7 +153,7 @@ func Error(msg string, fields ...map[string]interface{}) {
 	if len(fields) > 0 {
 		f = fields[0]
 	}
-	getLogger().log(LevelError, msg, f)
+	defaultLogger.log(LevelError, msg, f)
 }
 
 // Fatal logs an error message and exits
@@ -173,6 +162,6 @@ func Fatal(msg string, fields ...map[string]interface{}) {
 	if len(fields) > 0 {
 		f = fields[0]
 	}
-	getLogger().log(LevelError, msg, f)
+	defaultLogger.log(LevelError, msg, f)
 	os.Exit(1)
 }

@@ -113,7 +113,7 @@ func (d *ProfileDraft) clone() *ProfileDraft {
 // the Telegram update dispatcher(s) and the net/http callme webhook. To make every field
 // access data-race free, the store NEVER hands out the live *ProfileDraft it stores in the
 // map. Get / Update return a *snapshot copy* taken under the lock, and every
-// mutation goes through a store method (Set, Update, SetActiveField, SetMessageID,
+// mutation goes through a store method (Set, Update,
 // LockUser, UnlockUser, Touch) that holds mu. Callers read the snapshot freely and commit
 // changes through those methods; they must never assume a write through a returned pointer
 // is visible to the store.
@@ -186,7 +186,7 @@ func (d *ProfileDraft) abandonedStep() string {
 // Get retrieves a profile draft for a user. Returns nil if there is none or it expired.
 //
 // The returned draft is a SNAPSHOT COPY: it is safe to read from any goroutine, but writing
-// to its fields does NOT update the store. Use Update / SetActiveField / SetMessageID (or
+// to its fields does NOT update the store. Use Update (or
 // LockUser / UnlockUser / Touch) to mutate the stored draft.
 func (s *ProfileDraftStore) Get(userID int64) *ProfileDraft {
 	s.mu.Lock()
@@ -216,34 +216,6 @@ func (s *ProfileDraftStore) Update(userID int64, fn func(*ProfileDraft)) *Profil
 	}
 	fn(draft)
 	return draft.clone()
-}
-
-// SetActiveField arms the field the next free-text message fills. Returns false if there
-// is no live draft.
-func (s *ProfileDraftStore) SetActiveField(userID int64, field Field) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	draft, ok := s.drafts[userID]
-	if !ok || draft.IsExpired() {
-		return false
-	}
-	draft.ActiveField = field
-	return true
-}
-
-// SetMessageID records the ID of the keyboard message to edit. Returns false if there is
-// no live draft.
-func (s *ProfileDraftStore) SetMessageID(userID int64, messageID int) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	draft, ok := s.drafts[userID]
-	if !ok || draft.IsExpired() {
-		return false
-	}
-	draft.MessageID = messageID
-	return true
 }
 
 // Set stores a profile draft for a user and (re)arms its TTL.

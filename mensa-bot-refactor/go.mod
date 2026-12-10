@@ -3,7 +3,6 @@ module github.com/Mensa-Italia/mensa-telegram-bot
 go 1.26.5
 
 require (
-	github.com/go-resty/resty/v2 v2.17.1
 	github.com/go-telegram/bot v1.17.0
 	github.com/gotd/td v0.161.0
 	github.com/joho/godotenv v1.5.1
