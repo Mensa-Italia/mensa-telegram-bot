@@ -86,6 +86,29 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_at timestamptz NOT NULL DEFAULT now()
 		);
 		CREATE INDEX IF NOT EXISTS tokens_expires_at ON admin_panel.tokens (expires_at);
+
+		CREATE TABLE IF NOT EXISTS admin_panel.broadcasts (
+			id          bigserial PRIMARY KEY,
+			created_by  bigint NOT NULL,
+			created_at  timestamptz NOT NULL DEFAULT now(),
+			status      text NOT NULL,
+			texts       jsonb NOT NULL,
+			total       int NOT NULL DEFAULT 0,
+			finished_at timestamptz
+		);
+		-- At most one broadcast sends at a time, enforced by the database.
+		CREATE UNIQUE INDEX IF NOT EXISTS broadcasts_one_sending ON admin_panel.broadcasts ((true)) WHERE status = 'sending';
+
+		CREATE TABLE IF NOT EXISTS admin_panel.broadcast_recipients (
+			broadcast_id bigint NOT NULL REFERENCES admin_panel.broadcasts (id) ON DELETE CASCADE,
+			telegram_id  bigint NOT NULL,
+			language     text NOT NULL,
+			status       text NOT NULL DEFAULT 'pending',
+			error        text NOT NULL DEFAULT '',
+			updated_at   timestamptz,
+			PRIMARY KEY (broadcast_id, telegram_id)
+		);
+		CREATE INDEX IF NOT EXISTS broadcast_recipients_pending ON admin_panel.broadcast_recipients (broadcast_id) WHERE status = 'pending';
 	`)
 	return err
 }

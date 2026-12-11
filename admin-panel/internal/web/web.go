@@ -53,8 +53,10 @@ var templateFS embed.FS
 var staticFS embed.FS
 
 var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"ago": func(now, t time.Time) string { return formatDuration(now.Sub(t)) },
-	"pct": func(f float64) string { return fmt.Sprintf("%.0f%%", f) },
+	"ago":   func(now, t time.Time) string { return formatDuration(now.Sub(t)) },
+	"upper": strings.ToUpper,
+	"pct1":  func(f float64) string { return fmt.Sprintf("%.1f", f) },
+	"pct":   func(f float64) string { return fmt.Sprintf("%.0f%%", f) },
 }).ParseFS(templateFS, "templates/*.html"))
 
 // Server is the panel's HTTP surface.
@@ -65,6 +67,8 @@ type Server struct {
 	PublicURL string
 	// DevLogLinks logs sign-in links instead of DMing them. Local testing only.
 	DevLogLinks bool
+	// Broadcaster is woken when a broadcast starts. Optional.
+	Broadcaster interface{ Wake() }
 	Log         *slog.Logger
 	Now         func() time.Time
 
@@ -100,6 +104,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("GET /admin/{$}", s.requireAdmin(s.dashboard))
 	mux.Handle("GET /admin/stats", s.requireAdmin(s.statsFragment))
+
+	mux.Handle("GET /admin/broadcasts", s.requireAdmin(s.broadcastsPage))
+	mux.Handle("POST /admin/broadcasts/test", s.requireAdmin(s.broadcastTest))
+	mux.Handle("POST /admin/broadcasts/review", s.requireAdmin(s.broadcastReview))
+	mux.Handle("POST /admin/broadcasts", s.requireAdmin(s.broadcastStart))
+	mux.Handle("GET /admin/broadcasts/{id}", s.requireAdmin(s.broadcastDetail))
+	mux.Handle("GET /admin/broadcasts/{id}/progress", s.requireAdmin(s.broadcastFragment))
+	mux.Handle("POST /admin/broadcasts/{id}/cancel", s.requireAdmin(s.broadcastCancel))
 
 	// Rejects cross-site POSTs (Sec-Fetch-Site / Origin), on top of SameSite=Strict.
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))

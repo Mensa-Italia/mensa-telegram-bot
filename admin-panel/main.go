@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/config"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/tg"
@@ -59,15 +60,24 @@ func run() error {
 	}
 	defer st.Close()
 
-	srv := &web.Server{
-		Store: st, Admins: cfg.Admins, PublicURL: cfg.PublicURL,
-		DevLogLinks: cfg.DevLogLinks, Log: log,
-	}
+	var sender tg.Sender
 	if cfg.BotToken != "" {
-		srv.Sender = tg.New(cfg.BotToken)
+		sender = tg.New(cfg.BotToken)
 	}
 	if cfg.DevLogLinks {
 		log.Warn("DEV_LOG_LINKS is on: sign-in links are logged, not sent. Never use this in production.")
+		if sender == nil {
+			log.Warn("no BOT_TOKEN: broadcasts and test sends are only logged")
+			sender = tg.LogSender{Log: log.Info, Delay: 20 * time.Millisecond}
+		}
+	}
+
+	worker := (&broadcast.Worker{Pool: st.Pool, Sender: sender, PerSecond: cfg.BroadcastPerSecond, Log: log}).Init()
+	go worker.Run(ctx)
+
+	srv := &web.Server{
+		Store: st, Sender: sender, Admins: cfg.Admins, PublicURL: cfg.PublicURL,
+		DevLogLinks: cfg.DevLogLinks, Broadcaster: worker, Log: log,
 	}
 
 	httpSrv := &http.Server{

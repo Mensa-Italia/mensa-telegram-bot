@@ -45,3 +45,24 @@ func TestErrorsNeverContainTheToken(t *testing.T) {
 		t.Fatalf("network error: %v", err)
 	}
 }
+
+func TestErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		blocked bool
+		retry   string
+	}{
+		{`{"ok":false,"error_code":403,"description":"Forbidden: bot was blocked by the user"}`, true, "0s"},
+		{`{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":7}}`, false, "7s"},
+		{`{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}`, false, "0s"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(tc.body)) }))
+		c := New("1:x")
+		c.BaseURL = srv.URL
+		err := c.Send(context.Background(), 1, "x")
+		srv.Close()
+		if Blocked(err) != tc.blocked || RetryAfter(err).String() != tc.retry {
+			t.Errorf("%s: blocked=%v retry=%v", tc.body, Blocked(err), RetryAfter(err))
+		}
+	}
+}

@@ -57,3 +57,24 @@ th { color: var(--muted); font-weight: 500; font-size: 13px; }
 input { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
 .error { color: var(--bad); }
 a { color: var(--accent); }
+.bar nav { display: flex; gap: 4px; margin-left: 12px; }
+.bar nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 6px; }
+.bar nav a.on, .bar nav a:hover { color: var(--fg); background: var(--line); }
+.stale .live { color: var(--muted); }
+.card + .card, section + section { margin-top: 12px; }
+.langs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.lang { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 13px; }
+.lang em { font-weight: 400; color: var(--muted); font-style: normal; }
+textarea { font: 14px/1.4 inherit; font-family: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); resize: vertical; }
+.format { border: 0; padding: 0; margin: 14px 0; display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); }
+.actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+button.secondary { background: var(--line); color: var(--fg); }
+button.danger { background: var(--bad); }
+.ok { color: var(--ok); }
+.banner { background: var(--card); border: 1px solid var(--warn); border-radius: 8px; padding: 10px 14px; }
+.preview { white-space: pre-wrap; font: 14px/1.45 inherit; font-family: inherit; margin: 0; }
+.confirm label { display: flex; flex-direction: column; gap: 6px; max-width: 280px; }
+.pill.sending { background: var(--warn); color: #000; }
+.pill.done { background: var(--ok); color: #000; }
+.pill.cancelled { background: var(--line); }
+progress.big { height: 12px; margin: 8px 0; }

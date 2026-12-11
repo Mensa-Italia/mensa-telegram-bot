@@ -285,3 +285,98 @@ func TestHealthAndStatic(t *testing.T) {
 		}
 	}
 }
+
+func seedMembers(t *testing.T, n int) {
+	t.Helper()
+	ctx := context.Background()
+	st.Pool.Exec(ctx, `TRUNCATE admin_panel.broadcasts CASCADE`)
+	st.Pool.Exec(ctx, `TRUNCATE public.users CASCADE`)
+	for i := 1; i <= n; i++ {
+		if _, err := st.Pool.Exec(ctx, `INSERT INTO public.users (telegram_id, mensa_email, first_name, last_name, member_number, language)
+			VALUES ($1, $2, 'A', 'B', $1, 'it')`, 500+i, fmt.Sprintf("m%d@mensa.it", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBroadcastFlow(t *testing.T) {
+	e := newEnv(t)
+	seedMembers(t, 3)
+	cookie := e.signIn()
+	form := url.Values{"text_it": {"Ciao <3"}, "text_en": {""}, "format": {"plain"}}
+
+	// Test send goes to the admin only, escaped.
+	if rec := e.do("POST", "/admin/broadcasts/test", form, cookie); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Test sent") {
+		t.Fatalf("test send: %d %s", rec.Code, rec.Body.String())
+	}
+	last := e.sender.sent[adminID][len(e.sender.sent[adminID])-1]
+	if !strings.Contains(last, "Ciao &lt;3") {
+		t.Fatalf("test message not escaped: %q", last)
+	}
+	for i := 501; i <= 503; i++ {
+		if len(e.sender.sent[int64(i)]) != 0 {
+			t.Fatal("a test send reached a member")
+		}
+	}
+
+	// Review shows the audience.
+	if rec := e.do("POST", "/admin/broadcasts/review", form, cookie); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Send to 3 members") {
+		t.Fatalf("review: %d", rec.Code)
+	}
+
+	// Wrong confirmation number: nothing starts.
+	bad := url.Values{"text_it": {"Ciao <3"}, "format": {"plain"}, "confirm": {"2"}}
+	if rec := e.do("POST", "/admin/broadcasts", bad, cookie); rec.Code != http.StatusBadRequest {
+		t.Fatalf("wrong confirm: %d", rec.Code)
+	}
+	var n int
+	st.Pool.QueryRow(context.Background(), `SELECT count(*) FROM admin_panel.broadcasts`).Scan(&n)
+	if n != 0 {
+		t.Fatal("a broadcast started without the right confirmation")
+	}
+
+	good := url.Values{"text_it": {"Ciao <3"}, "format": {"plain"}, "confirm": {"3"}}
+	rec := e.do("POST", "/admin/broadcasts", good, cookie)
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/admin/broadcasts/") {
+		t.Fatalf("start: %d %v", rec.Code, rec.Header())
+	}
+	loc := rec.Header().Get("Location")
+	if rec := e.do("GET", loc, nil, cookie); rec.Code != 200 || !strings.Contains(rec.Body.String(), "sending") {
+		t.Fatalf("detail: %d", rec.Code)
+	}
+	if rec := e.do("GET", loc+"/progress", nil, cookie); rec.Code != 200 || strings.Contains(rec.Body.String(), "<html") {
+		t.Fatalf("progress fragment: %d", rec.Code)
+	}
+
+	// A second one is refused while the first is sending.
+	if rec := e.do("POST", "/admin/broadcasts", good, cookie); rec.Code != http.StatusConflict {
+		t.Fatalf("second broadcast: %d", rec.Code)
+	}
+
+	if rec := e.do("POST", loc+"/cancel", url.Values{}, cookie); rec.Code != http.StatusSeeOther {
+		t.Fatalf("cancel: %d", rec.Code)
+	}
+	if rec := e.do("GET", "/admin/broadcasts", nil, cookie); rec.Code != 200 || !strings.Contains(rec.Body.String(), "cancelled") {
+		t.Fatalf("history: %d", rec.Code)
+	}
+}
+
+func TestBroadcastNeedsItalian(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.signIn()
+	if rec := e.do("POST", "/admin/broadcasts/review", url.Values{"text_en": {"Hi"}}, cookie); rec.Code != http.StatusBadRequest {
+		t.Fatalf("review without IT: %d", rec.Code)
+	}
+}
+
+func TestBroadcastPagesNeedASession(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{"/admin/broadcasts", "/admin/broadcasts/1"} {
+		if rec := e.do("GET", p, nil, nil); rec.Code != http.StatusSeeOther {
+			t.Errorf("GET %s: %d", p, rec.Code)
+		}
+	}
+	if rec := e.do("POST", "/admin/broadcasts", url.Values{"text_it": {"x"}, "confirm": {"0"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Errorf("POST start without session: %d", rec.Code)
+	}
+}

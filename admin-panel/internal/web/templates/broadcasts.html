@@ -1,0 +1,53 @@
+{{template "head" "Broadcasts"}}
+{{template "nav" "broadcasts"}}
+<main>
+  {{with .Active}}
+  <p class="banner">Broadcast #{{.ID}} is sending: {{.Done}} of {{.Total}}. <a href="/admin/broadcasts/{{.ID}}">Follow it</a></p>
+  {{end}}
+
+  <section class="card">
+    <h2>New broadcast</h2>
+    <p class="muted">Goes to every active member, in their language. Members whose language has no text get the Italian one.</p>
+    {{with .Error}}<p class="error">{{.}}</p>{{end}}
+    {{with .Notice}}<p class="ok">{{.}}</p>{{end}}
+    <form method="post" action="/admin/broadcasts/review">
+      <div class="langs">
+      {{range .Langs}}
+        <label class="lang">
+          <span>{{upper .}}{{if eq . "it"}} <em>required · fallback</em>{{else}} <em>optional</em>{{end}}</span>
+          <textarea name="text_{{.}}" rows="7" maxlength="4096">{{$.Text .}}</textarea>
+        </label>
+      {{end}}
+      </div>
+      <fieldset class="format">
+        <label><input type="radio" name="format" value="plain" {{if ne .Format "html"}}checked{{end}}> Plain text</label>
+        <label><input type="radio" name="format" value="html" {{if eq .Format "html"}}checked{{end}}> Telegram HTML (<code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, <code>&lt;a href&gt;</code>…)</label>
+      </fieldset>
+      <div class="actions">
+        <button type="submit" formaction="/admin/broadcasts/test" class="secondary">Send test to me</button>
+        <button type="submit">Review →</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>History</h2>
+    <table>
+      <thead><tr><th>#</th><th>Started</th><th>Status</th><th class="num">Sent</th><th class="num">Blocked</th><th class="num">Failed</th><th class="num">Recipients</th></tr></thead>
+      <tbody>
+      {{range .History}}
+        <tr>
+          <td><a href="/admin/broadcasts/{{.ID}}">#{{.ID}}</a></td>
+          <td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+          <td><span class="pill {{.Status}}">{{.Status}}</span></td>
+          <td class="num">{{index .Counts "sent"}}</td>
+          <td class="num">{{index .Counts "blocked"}}</td>
+          <td class="num">{{index .Counts "failed"}}</td>
+          <td class="num">{{.Total}}</td>
+        </tr>
+      {{else}}<tr><td colspan="7" class="muted">No broadcasts yet.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+</main>
+{{template "foot"}}
