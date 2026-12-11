@@ -16,7 +16,7 @@
     <span id="state" class="live">live</span>
     <span id="count" class="muted"></span>
   </div>
-  {{with .Error}}<p class="error">Could not read the logs: {{.}}</p>{{end}}
+  {{with .Error}}<p class="error">Could not read the logs: {{.}}</p>{{else}}{{if not .Entries}}<p class="muted">The bot wrote nothing in the last 7 days that is still in Docker's log. New lines appear below as they happen.</p>{{end}}{{end}}
   <div class="card logbox" id="logbox" tabindex="0">
     <table class="log"><tbody id="log">
     {{range .Entries}}
@@ -24,7 +24,7 @@
     {{end}}
     </tbody></table>
   </div>
-  <p class="muted">The last 500 lines, then live. Times are UTC. Logs include Telegram IDs: they are for operators only.</p>
+  <p class="muted">The last 500 lines of the past 7 days, then live. Times are UTC. Logs include Telegram IDs: they are for operators only.</p>
   <script src="/admin/static/logs.js"></script>
   {{end}}
 </main>

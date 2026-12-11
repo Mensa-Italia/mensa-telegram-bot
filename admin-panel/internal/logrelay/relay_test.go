@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func frame(stream byte, s string) []byte {
@@ -53,8 +54,15 @@ func startFakeDocker(t *testing.T) (*fakeDocker, string) {
 		f.mu.Lock()
 		f.reqs = append(f.reqs, r)
 		f.mu.Unlock()
-		w.Write(frame(1, "2026-12-11T10:00:00.000000000Z {\"level\":\"INFO\",\"message\":\"hello\"}\n"))
+		// Like the production daemon (Docker 24.0.2, json-file): a `tail` larger than the
+		// file never answers.
+		if r.URL.Query().Has("tail") && r.URL.Query().Get("tail") != "all" {
+			<-r.Context().Done()
+			return
+		}
+		w.Write(frame(1, "2026-12-11T10:00:00.000000000Z hello\n"))
 		w.Write(frame(2, "2026-12-11T10:00:01.000000000Z boom\n"))
+		w.Write(frame(1, "2026-12-11T10:00:02.000000000Z third\n"))
 	})}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
@@ -86,9 +94,38 @@ func TestRelayOnlyReadsTheConfiguredService(t *testing.T) {
 			t.Fatalf("relay called %s %s", req.Method, req.URL.Path)
 		}
 	}
-	q := f.reqs[0].URL.Query()
-	if q.Get("tail") != "2000" || q.Get("since") != "123" || q.Get("follow") != "1" || q.Get("timestamps") != "1" {
-		t.Fatalf("query %v", q)
+	for _, req := range f.reqs {
+		if q := req.URL.Query(); q.Has("tail") || q.Get("since") == "" || q.Get("timestamps") != "1" {
+			t.Fatalf("docker query %v: must use since, never tail", q)
+		}
+	}
+	if q := f.reqs[0].URL.Query(); q.Get("follow") != "1" {
+		t.Fatalf("follow not passed: %v", q)
+	}
+}
+
+// A small log file must not hang the relay (the production bug: tail > lines).
+func TestRelayKeepsTheLastLinesItself(t *testing.T) {
+	_, sock := startFakeDocker(t)
+	r := &Relay{Socket: sock, Service: "bot", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for tail, want := range map[string]string{"500": "hello|boom|third", "2": "boom|third", "0": ""} {
+		rec := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() { r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/logs?tail="+tail, nil)); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("tail=%s: the relay hung", tail)
+		}
+		var msgs []string
+		for _, l := range strings.Split(strings.TrimSpace(rec.Body.String()), "\n") {
+			if l != "" {
+				msgs = append(msgs, l[strings.LastIndex(l, " ")+1:])
+			}
+		}
+		if got := strings.Join(msgs, "|"); got != want {
+			t.Errorf("tail=%s: got %q, want %q", tail, strings.Join(msgs, "|"), want)
+		}
 	}
 }
 
@@ -98,7 +135,7 @@ func TestRelayStreamsLines(t *testing.T) {
 	rec := httptest.NewRecorder()
 	r.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/logs", nil))
 	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
-	if rec.Code != 200 || len(lines) != 2 || !strings.HasSuffix(lines[1], " boom") {
+	if rec.Code != 200 || len(lines) != 3 || !strings.HasSuffix(lines[1], " boom") {
 		t.Fatalf("%d %q", rec.Code, rec.Body.String())
 	}
 }
