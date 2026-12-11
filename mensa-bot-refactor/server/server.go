@@ -8,6 +8,7 @@
 //
 //	GET  /health            liveness probe for compose/k8s healthchecks
 //	POST /callme_api/{token} the Mensa app identity-verification callback (see callme_handler.go)
+//	     /admin/...          the web admin panel (package admin)
 package server
 
 import (
@@ -18,6 +19,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin"
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
 )
 
@@ -56,6 +58,8 @@ func New() *Server {
 	// Go 1.22+ method+wildcard patterns: no router dependency needed.
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("POST /callme_api/{token}", CallmeHandler)
+	mux.Handle("/admin/", admin.Handler())
+	mux.Handle("GET /admin", http.RedirectHandler("/admin/", http.StatusMovedPermanently))
 
 	s.http = &http.Server{
 		Addr:              addr,

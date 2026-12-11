@@ -1,0 +1,13 @@
+{{template "head" "Signed out"}}
+<main class="narrow">
+  <h1>Mensa bot admin</h1>
+  {{if and . .LoggedOut}}
+  <p>You are signed out.</p>
+  {{else if and . .Expired}}
+  <p>This link has expired or has already been used.</p>
+  {{else}}
+  <p>You are not signed in.</p>
+  {{end}}
+  <p>Send <code>/panel</code> to the bot to get a sign-in link. Only bot admins can use the panel.</p>
+</main>
+{{template "foot"}}

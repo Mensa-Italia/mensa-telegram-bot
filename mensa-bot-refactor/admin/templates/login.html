@@ -1,0 +1,14 @@
+{{template "head" "Sign in"}}
+<main class="narrow">
+  <h1>Mensa bot admin</h1>
+  {{if .Token}}
+  <p>This link signs you in once and then stops working.</p>
+  <form method="post" action="/admin/login">
+    <input type="hidden" name="t" value="{{.Token}}">
+    <button type="submit">Sign in</button>
+  </form>
+  {{else}}
+  <p>This link has no token. Send <code>/panel</code> to the bot to get a new one.</p>
+  {{end}}
+</main>
+{{template "foot"}}

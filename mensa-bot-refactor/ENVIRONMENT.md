@@ -15,13 +15,14 @@ is meant to sit behind a reverse proxy that terminates TLS.
 | `API_ENDPOINT` | — | Base URL of the Mensa Italia API used for membership verification and validity checks. |
 | `API_BEARER_TOKEN` | — | Bearer token for the Mensa API. |
 | `CALLME_BASE_URL` | — | Public origin of this service **plus** the callback path `/callme_api`. The Mensa app receives `{CALLME_BASE_URL}/{token}` and the service serves `POST /callme_api/{token}`; a mismatch makes every approval callback 404. |
-| `ADMIN_TELEGRAM_IDS` | (empty) | Comma-separated Telegram user IDs flagged `is_bot_admin` on boot; the only users allowed to run the admin commands (`/manual_add`, `/sweep_preview`, `/pending`, `/groups`, `/enumerate`), and the recipients of operational alerts. Each admin must press Start on the bot once to receive alerts. Empty disables all of it. |
+| `ADMIN_TELEGRAM_IDS` | (empty) | Comma-separated Telegram user IDs flagged `is_bot_admin` on boot; the only users allowed to run the admin commands (`/manual_add`, `/sweep_preview`, `/pending`, `/groups`, `/enumerate`, `/panel`) and the web admin panel, and the recipients of operational alerts. Each admin must press Start on the bot once to receive alerts. Empty disables all of it. |
 
 ## HTTP server
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `HTTP_ADDR` | `:8080` | Bind address for the inbound HTTP server: `GET /health` (liveness) and `POST /callme_api/{token}` (Mensa app approval webhook). |
+| `HTTP_ADDR` | `:8080` | Bind address for the inbound HTTP server: `GET /health` (liveness), `POST /callme_api/{token}` (Mensa app approval webhook) and `/admin/` (web admin panel). |
+| `ADMIN_PANEL_URL` | scheme + host of `CALLME_BASE_URL`, plus `/admin` | Public URL of the web admin panel, used in the one-time sign-in links that `/panel` sends. Set it only if the panel is served somewhere other than the callback's host. |
 
 ## Storage (PostgreSQL)
 

@@ -10,6 +10,7 @@ import (
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin"
 	"github.com/Mensa-Italia/mensa-telegram-bot/cleanup"
 	"github.com/Mensa-Italia/mensa-telegram-bot/database"
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
@@ -307,4 +308,38 @@ func yesNo(v bool) string {
 		return "✅"
 	}
 	return "❌"
+}
+
+// PanelCommandHandler handles /panel: DMs the admin a one-time sign-in link for the web
+// admin panel. The link preview is disabled, so Telegram does not fetch the URL itself.
+func PanelCommandHandler(ctx context.Context, b *bot.Bot, update *models.Update) {
+	chatID, ok := adminFromUpdate(update, "panel")
+	if !ok {
+		return
+	}
+	adminID := update.Message.From.ID
+
+	if admin.PanelURL() == "" {
+		tb.Send(ctx, chatID, "⚠️ The admin panel URL is not configured: set ADMIN_PANEL_URL (or CALLME_BASE_URL).")
+		return
+	}
+	token, err := admin.IssueLoginToken(adminID)
+	if err != nil {
+		logger.Error("Failed to issue an admin panel login token", map[string]interface{}{"error": err.Error(), "admin_id": adminID})
+		tb.Send(ctx, chatID, "🚨 Could not create a sign-in link. Check the logs.")
+		return
+	}
+	logger.Info("Admin panel sign-in link issued", map[string]interface{}{"admin_id": adminID})
+
+	text := fmt.Sprintf("🔐 <a href=\"%s\">Open the admin panel</a>\n\nThe link works once and expires in %d minutes. Do not forward it.",
+		tolgee.EscapeHTML(admin.LoginLink(token)), int(admin.LoginTTL.Minutes()))
+	disabled := true
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID:             chatID,
+		Text:               text,
+		ParseMode:          models.ParseModeHTML,
+		LinkPreviewOptions: &models.LinkPreviewOptions{IsDisabled: &disabled},
+	}); err != nil {
+		logger.Error("Failed to send the admin panel link", map[string]interface{}{"error": err.Error(), "admin_id": adminID})
+	}
 }

@@ -162,3 +162,27 @@ type PendingRemoval struct {
 func (PendingRemoval) TableName() string {
 	return "pending_removals"
 }
+
+// AdminToken is a credential for the web admin panel: either a one-time login token that
+// /panel sends in a DM, or the session it is exchanged for.
+//
+// Only the SHA-256 of the token is stored, so a database dump does not hand out live
+// sessions. The admin's bot-admin flag is re-checked on every request, so removing someone
+// from the admins locks them out at once, whatever their sessions say.
+type AdminToken struct {
+	Hash      string    `gorm:"primaryKey" json:"-"`
+	Kind      string    `gorm:"not null" json:"kind"`
+	AdminID   int64     `gorm:"not null;index" json:"admin_id"`
+	ExpiresAt time.Time `gorm:"not null;index" json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (AdminToken) TableName() string {
+	return "admin_tokens"
+}
+
+// Kinds of AdminToken.
+const (
+	AdminTokenLogin   = "login"
+	AdminTokenSession = "session"
+)

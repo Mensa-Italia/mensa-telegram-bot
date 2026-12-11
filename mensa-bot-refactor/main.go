@@ -237,6 +237,7 @@ func registerHandlers(b *bot.Bot) {
 	b.RegisterHandler(bot.HandlerTypeMessageText, "joinscan", bot.MatchTypeCommand, handlers.JoinScanCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "groups", bot.MatchTypeCommand, handlers.GroupsCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "enumerate", bot.MatchTypeCommand, handlers.EnumerateCommandHandler)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "panel", bot.MatchTypeCommand, handlers.PanelCommandHandler)
 
 	// Callbacks
 	// NOTE: "pcard:" must be registered BEFORE "profile:" only if the prefixes overlapped —
