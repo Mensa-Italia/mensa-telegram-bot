@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/logs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/testpg"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
@@ -403,5 +404,52 @@ func TestTrendsPage(t *testing.T) {
 	}
 	if !strings.Contains(body, "−4 in this period") {
 		t.Fatal("members fell from 104 to 100: delta not shown")
+	}
+}
+
+type fakeLogs struct{ follow []logs.Entry }
+
+func (f fakeLogs) Tail(ctx context.Context, n int) ([]logs.Entry, error) {
+	return []logs.Entry{{Time: time.Now(), Level: "INFO", Message: "<script>alert(1)</script>", Fields: "user_id=1"}}, nil
+}
+func (f fakeLogs) Follow(ctx context.Context, emit func(logs.Entry) error) error {
+	for _, e := range f.follow {
+		if err := emit(e); err != nil {
+			return err
+		}
+	}
+	<-ctx.Done()
+	return nil
+}
+
+func TestLogsPage(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.signIn()
+	if rec := e.do("GET", "/admin/logs", nil, cookie); !strings.Contains(rec.Body.String(), "not configured") {
+		t.Fatal("unconfigured logs page")
+	}
+	e.srv.Logs = fakeLogs{}
+	rec := e.do("GET", "/admin/logs", nil, cookie)
+	body := rec.Body.String()
+	if rec.Code != 200 || strings.Contains(body, "<script>alert") || !strings.Contains(body, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Fatalf("log text must be escaped: %d", rec.Code)
+	}
+}
+
+func TestLogsStream(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.signIn()
+	e.srv.Logs = fakeLogs{follow: []logs.Entry{{Level: "ERROR", Message: "boom"}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequest("GET", "/admin/logs/stream", nil).WithContext(ctx)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(rec.Body.String(), `data: {"time":"0001-01-01T00:00:00Z","level":"ERROR","message":"boom"}`) {
+		t.Fatalf("stream: %q", rec.Body.String())
+	}
+	if rec := e.do("GET", "/admin/logs/stream", nil, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("stream without session: %d", rec.Code)
 	}
 }

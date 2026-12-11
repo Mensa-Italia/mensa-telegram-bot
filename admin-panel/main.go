@@ -20,6 +20,7 @@ import (
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/config"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/logs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/tg"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
@@ -29,6 +30,13 @@ import (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
 		os.Exit(runHealthcheck())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "-logrelay" {
+		if err := runLogRelay(); err != nil {
+			slog.Error("log relay stopped", "error", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(); err != nil {
 		slog.Error("admin panel stopped", "error", err)
@@ -80,6 +88,9 @@ func run() error {
 	srv := &web.Server{
 		Store: st, Sender: sender, Admins: cfg.Admins, PublicURL: cfg.PublicURL,
 		DevLogLinks: cfg.DevLogLinks, Broadcaster: worker, Log: log,
+	}
+	if cfg.LogRelayURL != "" {
+		srv.Logs = &logs.Client{BaseURL: cfg.LogRelayURL}
 	}
 
 	httpSrv := &http.Server{

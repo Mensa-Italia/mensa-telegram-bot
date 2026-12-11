@@ -24,6 +24,8 @@ type Config struct {
 	// BroadcastPerSecond is the broadcast send rate. Telegram allows ~30/s per token, and
 	// the bot shares it.
 	BroadcastPerSecond float64
+	// LogRelayURL is the log relay's address (e.g. http://log-relay:8082). Empty: no logs page.
+	LogRelayURL string
 }
 
 // Load reads the configuration. Call ExpandFileSecrets first.
@@ -34,6 +36,7 @@ func Load() (Config, error) {
 		BotToken:    os.Getenv("BOT_TOKEN"),
 		DevLogLinks: os.Getenv("DEV_LOG_LINKS") == "true",
 		LogLevel:    os.Getenv("LOG_LEVEL"),
+		LogRelayURL: strings.TrimRight(os.Getenv("LOG_RELAY_URL"), "/"),
 	}
 	c.BroadcastPerSecond = 10
 	if v := os.Getenv("BROADCAST_PER_SECOND"); v != "" {

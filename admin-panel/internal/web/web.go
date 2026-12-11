@@ -67,6 +67,8 @@ type Server struct {
 	PublicURL string
 	// DevLogLinks logs sign-in links instead of DMing them. Local testing only.
 	DevLogLinks bool
+	// Logs is where the bot's logs come from. Nil: the Logs page says it is not configured.
+	Logs LogSource
 	// Broadcaster is woken when a broadcast starts. Optional.
 	Broadcaster interface{ Wake() }
 	Log         *slog.Logger
@@ -106,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /admin/stats", s.requireAdmin(s.statsFragment))
 
 	mux.Handle("GET /admin/trends", s.requireAdmin(s.trendsPage))
+	mux.Handle("GET /admin/logs", s.requireAdmin(s.logsPage))
+	mux.Handle("GET /admin/logs/stream", s.requireAdmin(s.logsStream))
 	mux.Handle("GET /admin/broadcasts", s.requireAdmin(s.broadcastsPage))
 	mux.Handle("POST /admin/broadcasts/test", s.requireAdmin(s.broadcastTest))
 	mux.Handle("POST /admin/broadcasts/review", s.requireAdmin(s.broadcastReview))
