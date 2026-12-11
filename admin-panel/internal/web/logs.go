@@ -7,20 +7,20 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/logs"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/botlogs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 )
 
 // LogSource is where the bot's logs come from (the log relay in production).
 type LogSource interface {
-	Tail(ctx context.Context, n int) ([]logs.Entry, error)
-	Follow(ctx context.Context, emit func(logs.Entry) error) error
+	Tail(ctx context.Context, n int) ([]botlogs.Entry, error)
+	Follow(ctx context.Context, emit func(botlogs.Entry) error) error
 }
 
 type logsPage struct {
 	Configured bool
 	Error      string
-	Entries    []logs.Entry
+	Entries    []botlogs.Entry
 }
 
 func (s *Server) logsPage(w http.ResponseWriter, r *http.Request, adminID int64) {
@@ -55,10 +55,10 @@ func (s *Server) logsStream(w http.ResponseWriter, r *http.Request, adminID int6
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
 
-	lines := make(chan logs.Entry, 256)
+	lines := make(chan botlogs.Entry, 256)
 	errc := make(chan error, 1)
 	go func() {
-		errc <- s.Logs.Follow(ctx, func(e logs.Entry) error {
+		errc <- s.Logs.Follow(ctx, func(e botlogs.Entry) error {
 			select {
 			case lines <- e:
 			default: // the browser is too slow: drop rather than stall the relay

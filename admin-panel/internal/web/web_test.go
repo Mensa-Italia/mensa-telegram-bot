@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/logs"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/botlogs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/testpg"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
@@ -407,12 +407,12 @@ func TestTrendsPage(t *testing.T) {
 	}
 }
 
-type fakeLogs struct{ follow []logs.Entry }
+type fakeLogs struct{ follow []botlogs.Entry }
 
-func (f fakeLogs) Tail(ctx context.Context, n int) ([]logs.Entry, error) {
-	return []logs.Entry{{Time: time.Now(), Level: "INFO", Message: "<script>alert(1)</script>", Fields: "user_id=1"}}, nil
+func (f fakeLogs) Tail(ctx context.Context, n int) ([]botlogs.Entry, error) {
+	return []botlogs.Entry{{Time: time.Now(), Level: "INFO", Message: "<script>alert(1)</script>", Fields: "user_id=1"}}, nil
 }
-func (f fakeLogs) Follow(ctx context.Context, emit func(logs.Entry) error) error {
+func (f fakeLogs) Follow(ctx context.Context, emit func(botlogs.Entry) error) error {
 	for _, e := range f.follow {
 		if err := emit(e); err != nil {
 			return err
@@ -439,7 +439,7 @@ func TestLogsPage(t *testing.T) {
 func TestLogsStream(t *testing.T) {
 	e := newEnv(t)
 	cookie := e.signIn()
-	e.srv.Logs = fakeLogs{follow: []logs.Entry{{Level: "ERROR", Message: "boom"}}}
+	e.srv.Logs = fakeLogs{follow: []botlogs.Entry{{Level: "ERROR", Message: "boom"}}}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	req := httptest.NewRequest("GET", "/admin/logs/stream", nil).WithContext(ctx)

@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/botlogs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/config"
-	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/logs"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/tg"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
@@ -90,7 +90,7 @@ func run() error {
 		DevLogLinks: cfg.DevLogLinks, Broadcaster: worker, Log: log,
 	}
 	if cfg.LogRelayURL != "" {
-		srv.Logs = &logs.Client{BaseURL: cfg.LogRelayURL}
+		srv.Logs = &botlogs.Client{BaseURL: cfg.LogRelayURL}
 	}
 
 	httpSrv := &http.Server{
