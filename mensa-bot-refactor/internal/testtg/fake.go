@@ -63,6 +63,8 @@ type Server struct {
 	calls    []Call
 	statuses map[[2]int64]string // (chat, user) -> chat member status
 	titles   map[int64]string    // chat -> title, for getChat
+	noInvite map[[2]int64]bool   // (chat, user) administrators reported WITHOUT can_invite_users
+	noBan    map[[2]int64]bool   // ... WITHOUT can_restrict_members
 	failures map[key]*failure    // (method, chat, user) -> error; user 0 matches any user
 }
 
@@ -97,6 +99,8 @@ func (s *Server) Reset() {
 	s.calls = nil
 	s.statuses = map[[2]int64]string{}
 	s.titles = map[int64]string{}
+	s.noInvite = map[[2]int64]bool{}
+	s.noBan = map[[2]int64]bool{}
 	s.failures = map[key]*failure{}
 }
 
@@ -106,6 +110,15 @@ func (s *Server) SetStatus(chatID, userID int64, status string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.statuses[[2]int64{chatID, userID}] = status
+}
+
+// SetRights sets which of can_invite_users / can_restrict_members getChatMember reports for an
+// administrator. Administrators have both unless this says otherwise.
+func (s *Server) SetRights(chatID, userID int64, invite, restrict bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noInvite[[2]int64{chatID, userID}] = !invite
+	s.noBan[[2]int64{chatID, userID}] = !restrict
 }
 
 // SetTitle sets what getChat reports as the chat's title.
@@ -184,6 +197,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	status := s.statuses[[2]int64{chatID, userID}]
 	title := s.titles[chatID]
+	noInvite, noBan := s.noInvite[[2]int64{chatID, userID}], s.noBan[[2]int64{chatID, userID}]
 	s.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -205,6 +219,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		m := map[string]any{"status": status, "user": map[string]any{"id": userID, "is_bot": false, "first_name": "U"}}
 		if status == "administrator" {
 			m["can_be_edited"] = true
+			m["can_invite_users"] = !noInvite
+			m["can_restrict_members"] = !noBan
 		}
 		result = m
 	case "sendMessage":

@@ -36,11 +36,6 @@ func ChatJoinRequestHandler(ctx context.Context, b *bot.Bot, update *models.Upda
 	userID := req.From.ID
 	groupName := req.Chat.Title
 
-	logger.Debug("Received chat join request", map[string]interface{}{
-		"user_id":  userID,
-		"group_id": groupID,
-	})
-
 	userRepo := database.NewUserRepository()
 	pendingRepo := database.NewPendingJoinRequestRepository()
 
@@ -65,6 +60,14 @@ func ChatJoinRequestHandler(ctx context.Context, b *bot.Bot, update *models.Upda
 
 	lang := userRepo.GetLanguage(userID)
 
+	// INFO on purpose: this line is the proof a request reached the bot at all. Telegram only
+	// delivers join requests to an admin with can_invite_users, so its absence is a diagnosis.
+	logger.Info("Received chat join request", map[string]interface{}{
+		"user_id":    userID,
+		"group_id":   groupID,
+		"registered": user != nil,
+	})
+
 	if user == nil {
 		// Not a member (yet). Buffer the request and invite them to register.
 		if addErr := pendingRepo.Add(userID, groupID); addErr != nil {
@@ -78,7 +81,7 @@ func ChatJoinRequestHandler(ctx context.Context, b *bot.Bot, update *models.Upda
 		// Don't interrupt an in-flight registration wizard with an unsolicited DM; the
 		// request is buffered either way and /approva will drain it.
 		if model.Drafts.Exists(userID) {
-			logger.Debug("Join request buffered during active registration", map[string]interface{}{
+			logger.Info("Invite DM suppressed: registration in progress", map[string]interface{}{
 				"user_id":  userID,
 				"group_id": groupID,
 			})
@@ -92,7 +95,12 @@ func ChatJoinRequestHandler(ctx context.Context, b *bot.Bot, update *models.Upda
 				"user_id": userID,
 				"error":   err.Error(),
 			})
+			return
 		}
+		logger.Info("Invite DM sent to unregistered user", map[string]interface{}{
+			"user_id":  userID,
+			"group_id": groupID,
+		})
 		return
 	}
 
