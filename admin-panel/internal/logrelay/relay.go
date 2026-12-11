@@ -35,6 +35,9 @@ type Relay struct {
 // MaxTail caps how many past lines one request may ask for.
 const MaxTail = 2000
 
+// Window is how far back a non-follow request reads before keeping the last `tail` lines.
+const Window = 7 * 24 * time.Hour
+
 func (r *Relay) client() *http.Client {
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -60,20 +63,27 @@ func (r *Relay) Handler() http.Handler {
 }
 
 // logs streams the target's log lines as text, one per line, each prefixed with Docker's
-// RFC3339Nano timestamp. ?tail=N (default 300, max MaxTail), ?since=<unix seconds>,
-// ?follow=1 to keep streaming.
+// RFC3339Nano timestamp.
+//
+//	?tail=N    the last N lines of the past Window (default 300, max MaxTail)
+//	?follow=1  instead: only new lines, streamed until the client leaves
+//
+// Docker's own `tail` parameter is NEVER used. On the production daemon (Docker 24.0.2,
+// json-file) a tail larger than the number of lines in the file makes the request hang
+// forever; the bot logs little, so that is the normal case. The relay reads by `since`
+// instead and keeps the last N lines itself.
 func (r *Relay) logs(w http.ResponseWriter, req *http.Request) {
 	tail := 300
 	if v, err := strconv.Atoi(req.URL.Query().Get("tail")); err == nil && v >= 0 {
 		tail = min(v, MaxTail)
 	}
-	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}, "tail": {strconv.Itoa(tail)}}
-	if v, err := strconv.ParseInt(req.URL.Query().Get("since"), 10, 64); err == nil && v > 0 {
-		q.Set("since", strconv.FormatInt(v, 10))
-	}
 	follow := req.URL.Query().Get("follow") == "1"
+	q := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}}
 	if follow {
 		q.Set("follow", "1")
+		q.Set("since", strconv.FormatInt(time.Now().Unix(), 10))
+	} else {
+		q.Set("since", strconv.FormatInt(time.Now().Add(-Window).Unix(), 10))
 	}
 
 	dreq, err := http.NewRequestWithContext(req.Context(), http.MethodGet, "http://docker"+r.target()+"?"+q.Encode(), nil)
@@ -100,15 +110,37 @@ func (r *Relay) logs(w http.ResponseWriter, req *http.Request) {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	}
 	flusher, _ := w.(http.Flusher)
-	err = Demux(resp.Body, func(line string) error {
-		if _, err := io.WriteString(w, line+"\n"); err != nil {
-			return err
+	if follow {
+		if flusher != nil {
+			flusher.Flush() // send the headers now, not at the first log line
 		}
-		if follow && flusher != nil {
-			flusher.Flush()
+		err = Demux(resp.Body, func(line string) error {
+			if _, err := io.WriteString(w, line+"\n"); err != nil {
+				return err
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return nil
+		})
+	} else {
+		ring := make([]string, 0, tail)
+		err = Demux(resp.Body, func(line string) error {
+			if tail == 0 {
+				return nil
+			}
+			if len(ring) == tail {
+				ring = ring[1:]
+			}
+			ring = append(ring, line)
+			return nil
+		})
+		for _, line := range ring {
+			if _, werr := io.WriteString(w, line+"\n"); werr != nil {
+				break
+			}
 		}
-		return nil
-	})
+	}
 	if err != nil && req.Context().Err() == nil {
 		r.Log.Warn("logrelay: stream ended", "error", err)
 	}
