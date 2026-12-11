@@ -431,6 +431,35 @@ func (r *PendingJoinRequestRepository) Delete(userID, groupID int64) error {
 	return Get().Delete(&PendingJoinRequest{}, "user_id = ? AND group_id = ?", userID, groupID).Error
 }
 
+// ListAll returns every buffered join request, oldest first. The periodic scan works on this
+// table because a bot cannot list a group's pending Telegram join requests itself.
+func (r *PendingJoinRequestRepository) ListAll() ([]PendingJoinRequest, error) {
+	var requests []PendingJoinRequest
+	err := Get().Order("created_at ASC, user_id ASC, group_id ASC").Find(&requests).Error
+	return requests, err
+}
+
+// ListRemindable returns the requests due a reminder at `now`: never reminded, at least
+// minAge old and younger than maxAge. Older rows are left alone on purpose: after that long
+// the person has evidently not been moved by one DM, and more would just be noise.
+func (r *PendingJoinRequestRepository) ListRemindable(now time.Time, minAge, maxAge time.Duration) ([]PendingJoinRequest, error) {
+	var requests []PendingJoinRequest
+	err := Get().
+		Where("reminded_at IS NULL AND created_at <= ? AND created_at > ?", now.Add(-minAge), now.Add(-maxAge)).
+		Order("created_at ASC, user_id ASC, group_id ASC").
+		Find(&requests).Error
+	return requests, err
+}
+
+// MarkReminded stamps every not-yet-reminded request of the user. All of them, not only the
+// ones that were due: the DM is the same invitation whichever group triggered it, so a
+// second request must not earn the user a second copy.
+func (r *PendingJoinRequestRepository) MarkReminded(userID int64, at time.Time) error {
+	return Get().Model(&PendingJoinRequest{}).
+		Where("user_id = ? AND reminded_at IS NULL", userID).
+		Update("reminded_at", at).Error
+}
+
 // DeleteWithPendingRemovals deletes a user and, in the same transaction, records every group
 // they still have to be kicked from. Either both happen or neither does: deleting the row
 // alone would cascade away the only record of those groups.

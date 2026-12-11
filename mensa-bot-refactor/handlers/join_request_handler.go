@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/database"
 	"github.com/Mensa-Italia/mensa-telegram-bot/logger"
@@ -104,25 +106,31 @@ func ChatJoinRequestHandler(ctx context.Context, b *bot.Bot, update *models.Upda
 // the group association. Shared with the /approva command handler, which passes
 // notify=false because it sends a single summary message instead of one DM per group.
 func joinRequestApproveAndAssociate(ctx context.Context, userID, groupID int64, groupName, lang string, notify bool) bool {
-	ok, err := tb.ApproveJoinRequest(ctx, groupID, userID)
-	if err != nil || !ok {
-		fields := map[string]interface{}{"user_id": userID, "group_id": groupID}
-		if err != nil {
-			fields["error"] = err.Error()
-		}
-		logger.Error("Failed to approve chat join request", fields)
+	if err := tryApproveAndAssociate(ctx, userID, groupID, groupName, lang, notify); err != nil {
+		logger.Error("Failed to approve chat join request", map[string]interface{}{
+			"user_id": userID, "group_id": groupID, "error": err.Error(),
+		})
 		return false
+	}
+	return true
+}
+
+// tryApproveAndAssociate is joinRequestApproveAndAssociate without the Error log, returning
+// the failure instead. The periodic scan needs the error to tell "the request no longer
+// exists" (expected, drop the row) from a real failure, and must not log the former as one.
+func tryApproveAndAssociate(ctx context.Context, userID, groupID int64, groupName, lang string, notify bool) error {
+	ok, err := tb.ApproveJoinRequest(ctx, groupID, userID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("telegram declined to approve the join request")
 	}
 
 	assocRepo := database.NewGroupAssociationRepository()
 	// Register is idempotent and creates the group row first, so it cannot fail the FK.
 	if err := assocRepo.Register(userID, groupID); err != nil {
-		logger.Error("Failed to register group association", map[string]interface{}{
-			"user_id":  userID,
-			"group_id": groupID,
-			"error":    err.Error(),
-		})
-		return false
+		return fmt.Errorf("register group association: %w", err)
 	}
 
 	pendingRepo := database.NewPendingJoinRequestRepository()
@@ -154,5 +162,5 @@ func joinRequestApproveAndAssociate(ctx context.Context, userID, groupID int64, 
 		"user_id":  userID,
 		"group_id": groupID,
 	})
-	return true
+	return nil
 }

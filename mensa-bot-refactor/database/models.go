@@ -119,6 +119,12 @@ type PendingJoinRequest struct {
 	UserID    int64     `gorm:"primaryKey;autoIncrement:false;not null" json:"user_id"`
 	GroupID   int64     `gorm:"primaryKey;autoIncrement:false;not null" json:"group_id"`
 	CreatedAt time.Time `json:"created_at"`
+
+	// RemindedAt is when the periodic scan DMed this user a "register to get in" reminder.
+	// NULL = never reminded. Set even when the DM failed (user never started the bot or
+	// blocked it): a failure is permanent for practical purposes, and retrying hourly
+	// would only hammer Telegram.
+	RemindedAt *time.Time `json:"reminded_at"`
 }
 
 func (PendingJoinRequest) TableName() string {

@@ -135,6 +135,19 @@ sweep only logs what it would do — read those logs before setting it to `false
 `CLEANUP_TELEGRAM_DELAY_MS` also paces `/elimina`, which removes members from groups through
 the same code (`membership.RemoveFromGroup`).
 
+## Join-request scan
+
+Hourly pass over the join requests buffered for users who were not registered when they
+asked (a bot cannot list a group's pending requests, so it works on its own table). It
+approves those whose user has registered since, drops rows Telegram no longer knows, and
+DMs one reminder (existing `telegrambot.welcome.invitetojoin` key) to unregistered users
+whose request is between 1 and 7 days old. Admins can inspect with `/joinrequests` and run
+a pass with `/joinscan`.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `JOIN_SCAN_INTERVAL_MINUTES` | `60` | Interval between passes; `0` disables the scan. A first pass runs one minute after start. |
+
 ## Join gate (members entering without a join request)
 
 Someone who enters a group without a join request (added by another user, an invite link
