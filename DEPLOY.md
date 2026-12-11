@@ -69,10 +69,11 @@ docker login ghcr.io -u <user>   # then deploy with --with-registry-auth
 docker stack deploy -c docker-stack.yml --with-registry-auth mensa
 ```
 
-Pin to a `sha-` tag rather than `latest` if you want a redeploy to be reproducible:
+Production runs a **versioned** image, `:${BOT_VERSION}`, never `:latest`: see
+[Releasing](#releasing). `:latest` (every push to `main`) is for testing only.
 
 ```sh
-export MENSA_BOT_IMAGE=ghcr.io/mensa-italia/mensa-telegram-bot:sha-<commit>
+export BOT_VERSION=0.2.0
 ```
 
 ### 2. Label the node that holds the data
@@ -128,7 +129,7 @@ Set these where you deploy (Portainer's stack env, or your shell):
 | `API_ENDPOINT` | yes | Mensa membership API base URL, e.g. `https://svc.mensa.it/api/cs/exapp` |
 | `CALLME_BASE_URL` | yes | **public** origin + `/callme_api` — `https://telegrambot.svc.mensa.it/callme_api`; anything else 404s every approval |
 | `ADMIN_TELEGRAM_IDS` | no | comma-separated. These admins can use `/manual_add`, `/sweep_preview`, `/pending`, `/groups` and `/enumerate`, and receive alerts. Each admin must press Start on the bot once, or Telegram refuses the DMs. Blank disables all of that |
-| `MENSA_BOT_IMAGE` | no | defaults to `:latest` |
+| `BOT_VERSION` | **yes** | the release to run, e.g. `0.2.0` (no leading `v`). No default: the deploy aborts without it |
 | `CLEANUP_DRY_RUN` | no | **defaults to `true`** — read below before changing |
 
 ## Deploy
@@ -214,3 +215,18 @@ A healthy boot logs `Database initialized successfully` with a **redacted** DSN
 
 If you see `409 Conflict` in the logs, something else is polling the same token — another
 deploy, a stale task, or someone's laptop.
+
+## Releasing
+
+1. Tag `main`: `git tag -a vX.Y.Z -m vX.Y.Z <commit> && git push origin vX.Y.Z`.
+2. Wait for the tag's CI run to finish **Publish image**. It pushes `:X.Y.Z` and `:X.Y`. Check
+   with `docker manifest inspect ghcr.io/mensa-italia/mensa-telegram-bot:X.Y.Z`.
+3. In Portainer, set the stack env `BOT_VERSION=X.Y.Z` and redeploy.
+4. Check that the running container's image is the new one and that the boot log shows
+   `group status refresh complete`.
+
+Rollback: set `BOT_VERSION` back to the previous release and redeploy.
+
+Do not set `BOT_VERSION` before step 2 is done: the git poller would redeploy onto a tag
+that does not exist yet.
+

@@ -19,7 +19,12 @@ services:
   # constraint: Swarm may schedule it on any node.
   # -------------------------------------------------------------------------------------
   mensa-bot:
-    image: ${MENSA_BOT_IMAGE:-ghcr.io/mensa-italia/mensa-telegram-bot:latest}
+    # Production runs a RELEASE, never :latest. With :latest a failed pull is silent: Swarm
+    # falls back to whatever stale :latest sits on the node (it ran a day-old build this way
+    # on 2026-12-10). A version tag has no stale twin, so a bad pull fails loudly instead.
+    # BOT_VERSION is set in the stack's env in Portainer (e.g. 0.2.0, no leading "v"); there
+    # is deliberately no default, so forgetting it aborts the deploy.
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:${BOT_VERSION:?set BOT_VERSION to the release to run, e.g. 0.2.0}
 
     environment:
       # Discrete DB_* form, NOT DATABASE_URL, so the bot and postgres can share ONE password
