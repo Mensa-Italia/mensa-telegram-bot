@@ -1,0 +1,11 @@
+{{template "head" "Sign in"}}
+<main class="narrow">
+  <h1>Mensa bot admin</h1>
+  <p>Enter your Telegram ID. If you are a bot admin, the bot sends you a sign-in link.</p>
+  {{with .}}{{with .Error}}<p class="error">{{.}}</p>{{end}}{{end}}
+  <form method="post" action="/admin/login" class="stack">
+    <input name="id" inputmode="numeric" autocomplete="username" placeholder="123456789" required autofocus>
+    <button type="submit">Send me a link</button>
+  </form>
+</main>
+{{template "foot"}}
