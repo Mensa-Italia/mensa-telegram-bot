@@ -207,7 +207,7 @@ func GroupsCommandHandler(ctx context.Context, b *bot.Bot, update *models.Update
 	if err == nil {
 		var counts map[int64]int
 		if counts, err = repo.MemberCounts(); err == nil {
-			tb.Send(ctx, chatID, FormatGroups(groups, counts))
+			tb.Send(ctx, chatID, FormatGroups(groups, counts, probeBotRights(ctx, groups)))
 			return
 		}
 	}
@@ -215,9 +215,35 @@ func GroupsCommandHandler(ctx context.Context, b *bot.Bot, update *models.Update
 	tb.Send(ctx, chatID, fmt.Sprintf("🚨 Could not list groups: <code>%s</code>", tolgee.EscapeHTML(err.Error())))
 }
 
+// botRights is the bot's live standing in one group, as Telegram reports it.
+type botRights struct {
+	Invite, Restrict bool
+	Err              error // the probe failed: the rights are unknown, not absent
+}
+
+// probeBotRights asks Telegram (one getChatMember per group, admin groups only) which rights
+// the bot really holds, because the stored status says "admin" but not WHICH rights, and a
+// missing can_invite_users silently stops join requests reaching the bot.
+func probeBotRights(ctx context.Context, groups []database.Group) map[int64]botRights {
+	out := map[int64]botRights{}
+	for _, g := range groups {
+		if g.Status != database.GroupStatusAdmin {
+			continue
+		}
+		m, err := tb.GetBotChatMember(ctx, g.GroupID)
+		if err != nil {
+			out[g.GroupID] = botRights{Err: err}
+			continue
+		}
+		inv, res := botRightsOf(m)
+		out[g.GroupID] = botRights{Invite: inv, Restrict: res}
+	}
+	return out
+}
+
 // FormatGroups renders the group list (HTML). Admin groups first, then member, unknown and
-// left, so the ones needing attention are easy to spot.
-func FormatGroups(groups []database.Group, counts map[int64]int) string {
+// left, so the ones needing attention are easy to spot. rights may be nil.
+func FormatGroups(groups []database.Group, counts map[int64]int, rights map[int64]botRights) string {
 	if len(groups) == 0 {
 		return "No groups yet: add the bot to a group and make it an admin."
 	}
@@ -256,7 +282,29 @@ func FormatGroups(groups []database.Group, counts map[int64]int) string {
 		if title == "" {
 			title = "(no title recorded)"
 		}
-		fmt.Fprintf(&b, "\n%s <b>%s</b> · %s · %d member(s)\n   <code>%d</code>", icon, tolgee.EscapeHTML(title), status, counts[g.GroupID], g.GroupID)
+		line := ""
+		if r, ok := rights[g.GroupID]; ok {
+			switch {
+			case r.Err != nil:
+				icon, line = "❔", "\n   rights: could not check"
+			case !r.Invite || !r.Restrict:
+				icon = "⚠️"
+				line = fmt.Sprintf("\n   invite: %s · restrict: %s", yesNo(r.Invite), yesNo(r.Restrict))
+				if !r.Invite {
+					line += " (join requests NOT delivered)"
+				}
+			default:
+				line = "\n   invite: ✅ · restrict: ✅"
+			}
+		}
+		fmt.Fprintf(&b, "\n%s <b>%s</b> · %s · %d member(s)\n   <code>%d</code>%s", icon, tolgee.EscapeHTML(title), status, counts[g.GroupID], g.GroupID, line)
 	}
 	return truncate(b.String())
+}
+
+func yesNo(v bool) string {
+	if v {
+		return "✅"
+	}
+	return "❌"
 }

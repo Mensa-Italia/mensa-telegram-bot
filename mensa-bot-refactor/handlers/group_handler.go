@@ -178,6 +178,34 @@ func MyChatMemberHandler(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 
+	// Rights audit. Telegram delivers chat_join_request updates ONLY to a bot that is an admin
+	// with can_invite_users, so a bot that is a plain member, or an admin without that right,
+	// is silently blind to join requests: nobody gets the "please register" DM and nothing is
+	// logged. This is the only place we ever learn about it, so say it loudly.
+	//
+	// Runs for every status change that leaves the bot an admin, admin->admin rights edits
+	// included (those are neither `joined` nor `promoted`, and used to fall into the early
+	// return below). The alert fires only when a right is actually missing, so unrelated
+	// edits stay quiet.
+	if newStatus == models.ChatMemberTypeAdministrator {
+		groupAuditBotRights(ctx, groupID, mcm.Chat.Title, mcm.NewChatMember)
+	}
+	if joined && newStatus == models.ChatMemberTypeMember {
+		logger.Warn("Bot joined as a plain member: join requests will never reach it", map[string]interface{}{"group_id": groupID})
+		alert.Admins(ctx, fmt.Sprintf("⚠️ <b>The bot was added to %s as a plain member</b> by %s.\n\n"+
+			"It must be made admin with the \"Add members / invite users\" and \"Ban users\" rights. "+
+			"Until then Telegram does not deliver join requests to it, so nobody who asks to join gets the registration invite.",
+			groupLabel(groupID, mcm.Chat.Title), userLabel(mcm.From)))
+	}
+	if promoted {
+		// Requests are never redelivered and a bot cannot list them (getChatInviteImporters is
+		// user-only), so the backlog is invisible to us: a human has to clear it.
+		alert.Admins(ctx, fmt.Sprintf("ℹ️ <b>The bot is now an admin in %s.</b>\n\n"+
+			"Join requests sent to that group BEFORE now never reached the bot and cannot be recovered by it. "+
+			"The group's admins must approve or dismiss them by hand, or ask those people to cancel and resend the request.",
+			groupLabel(groupID, mcm.Chat.Title)))
+	}
+
 	if !joined && !promoted {
 		// Restriction tweaks and the like: the status is recorded above, nothing else to do.
 		return
@@ -219,6 +247,36 @@ func MyChatMemberHandler(ctx context.Context, b *bot.Bot, update *models.Update)
 	if promoted {
 		groupEnumerateExistingMembers(ctx, groupID)
 	}
+}
+
+// groupAuditBotRights alerts when the bot's administrator rights are missing one it needs:
+// can_invite_users (without it Telegram never delivers join requests) or can_restrict_members
+// (without it the bot cannot remove expired members). No alert when both are present.
+func groupAuditBotRights(ctx context.Context, groupID int64, title string, member models.ChatMember) {
+	invite, restrict := botRightsOf(&member)
+	if invite && restrict {
+		return
+	}
+	var missing []string
+	if !invite {
+		missing = append(missing, "\"Add members / invite users\" (join requests are NOT delivered to the bot)")
+		logger.Warn("Bot lacks can_invite_users: join requests are not delivered", map[string]interface{}{"group_id": groupID})
+	}
+	if !restrict {
+		missing = append(missing, "\"Ban users\" (the bot cannot remove members)")
+		logger.Warn("Bot lacks can_restrict_members: it cannot remove members", map[string]interface{}{"group_id": groupID})
+	}
+	alert.Admins(ctx, fmt.Sprintf("⚠️ <b>The bot is missing admin rights in %s</b>:\n• %s\n\nGrant them in the group's admin settings.",
+		groupLabel(groupID, title), strings.Join(missing, "\n• ")))
+}
+
+// botRightsOf reads the two rights the bot depends on out of its own ChatMember. A nil
+// administrator struct (not an admin, or an incomplete payload) counts as having neither.
+func botRightsOf(m *models.ChatMember) (invite, restrict bool) {
+	if m == nil || m.Type != models.ChatMemberTypeAdministrator || m.Administrator == nil {
+		return false, false
+	}
+	return m.Administrator.CanInviteUsers, m.Administrator.CanRestrictMembers
 }
 
 // groupEnumerateExistingMembers reads the group's full member list over MTProto and records an
