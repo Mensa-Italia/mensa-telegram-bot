@@ -1,0 +1,39 @@
+{{template "head" "Review broadcast"}}
+{{template "nav" "broadcasts"}}
+<main>
+  <section class="card">
+    <h2>Review</h2>
+    <p>This goes to <strong>{{.Audience.Total}}</strong> members. It cannot be unsent.</p>
+    <table>
+      <thead><tr><th>Language</th><th class="num">Members</th><th>Receives</th></tr></thead>
+      <tbody>
+      {{range $l, $n := .Audience.ByLanguage}}
+        <tr><td>{{upper $l}}</td><td class="num">{{$n}}</td><td>{{if $.Fallback $l}}<span class="muted">the IT text (fallback)</span>{{else}}its own text{{end}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+
+  {{range .Langs}}{{if not ($.Fallback .)}}
+  <section class="card">
+    <h3>{{upper .}}</h3>
+    <pre class="preview">{{$.Message .}}</pre>
+  </section>
+  {{end}}{{end}}
+  <p class="muted">{{if eq .Format "html"}}HTML source: Telegram renders the tags.{{else}}Plain text, exactly as members will read it.{{end}} Use "Send test to me" to see it in Telegram.</p>
+
+  <form method="post" action="/admin/broadcasts" class="card confirm">
+    {{range .Langs}}<input type="hidden" name="text_{{.}}" value="{{$.Text .}}">{{end}}
+    <input type="hidden" name="format" value="{{.Format}}">
+    {{with .Error}}<p class="error">{{.}}</p>{{end}}
+    <label><span>Type <strong>{{.Audience.Total}}</strong> to confirm</span>
+      <input name="confirm" inputmode="numeric" autocomplete="off" required>
+    </label>
+    <div class="actions">
+      <button type="submit" formaction="/admin/broadcasts/test" class="secondary">Send test to me</button>
+      <button type="submit" formaction="/admin/broadcasts/review" formnovalidate class="secondary">Refresh counts</button>
+      <button type="submit" class="danger">Send to {{.Audience.Total}} members</button>
+    </div>
+  </form>
+</main>
+{{template "foot"}}

@@ -12,9 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/stats"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/testpg"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
 )
 
 var ownerDSN string
@@ -151,6 +153,49 @@ func TestPanelRoleCanDoItsJob(t *testing.T) {
 	check(t, s)
 	if err := st.PutToken(context.Background(), "h", store.KindLogin, 1, time.Now().Add(time.Minute)); err != nil {
 		t.Fatalf("panel role cannot write its own tables: %v", err)
+	}
+}
+
+// The production role must also be enough to run a broadcast.
+func TestPanelRoleCanBroadcast(t *testing.T) {
+	need(t)
+	seed(t)
+	st, err := store.Open(context.Background(), asPanelRole(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.Pool.Exec(context.Background(), `TRUNCATE admin_panel.broadcasts CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	a, err := broadcast.CountAudience(context.Background(), st.Pool)
+	if err != nil || a.Total != 4 {
+		t.Fatalf("audience as the panel role: %+v %v", a, err)
+	}
+	id, err := broadcast.Start(context.Background(), st.Pool, 1, broadcast.Texts{"it": "x"}, broadcast.FormatPlain)
+	if err != nil {
+		t.Fatalf("start as the panel role: %v", err)
+	}
+	if b, err := broadcast.Get(context.Background(), st.Pool, id); err != nil || b.Total != 4 {
+		t.Fatalf("get as the panel role: %+v %v", b, err)
+	}
+}
+
+// ...and to record the daily history.
+func TestPanelRoleCanSnapshot(t *testing.T) {
+	need(t)
+	seed(t)
+	st, err := store.Open(context.Background(), asPanelRole(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := trends.Snapshot(context.Background(), st.Pool, time.Now()); err != nil {
+		t.Fatalf("snapshot as the panel role: %v", err)
+	}
+	pts, err := trends.History(context.Background(), st.Pool, time.Now(), 30)
+	if err != nil || len(pts) != 1 || pts[0].Members != 4 {
+		t.Fatalf("history as the panel role: %+v %v", pts, err)
 	}
 }
 

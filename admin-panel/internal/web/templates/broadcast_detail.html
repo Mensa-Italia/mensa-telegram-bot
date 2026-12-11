@@ -1,0 +1,13 @@
+{{template "head" "Broadcast"}}
+{{template "nav" "broadcasts"}}
+<main>
+  <p><a href="/admin/broadcasts">← Broadcasts</a></p>
+  <div id="progress" {{if eq .Status "sending"}}data-src="/admin/broadcasts/{{.ID}}/progress"{{end}}>
+  {{template "broadcast_progress" .}}
+  </div>
+  {{range $l, $t := .Texts}}
+  <section class="card"><h3>{{upper $l}}{{if eq $.Format "html"}} <span class="muted">· HTML</span>{{end}}</h3><pre class="preview">{{$t}}</pre></section>
+  {{end}}
+</main>
+<script src="/admin/static/panel.js"></script>
+{{template "foot"}}

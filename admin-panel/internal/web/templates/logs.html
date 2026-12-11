@@ -1,0 +1,31 @@
+{{template "head" "Bot logs"}}
+{{template "nav" "logs"}}
+<main class="wide">
+  {{if not .Configured}}
+  <section class="card"><h2>Logs are not configured</h2><p>Set <code>LOG_RELAY_URL</code> and run the log relay (see the README).</p></section>
+  {{else}}
+  <div class="filters logbar">
+    <select id="level" aria-label="Minimum level">
+      <option value="0">All levels</option>
+      <option value="1" selected>Info and up</option>
+      <option value="2">Warnings and errors</option>
+      <option value="3">Errors only</option>
+    </select>
+    <input id="q" type="search" placeholder="Filter text…" aria-label="Filter text">
+    <label class="muted"><input type="checkbox" id="follow" checked> Follow</label>
+    <span id="state" class="live">live</span>
+    <span id="count" class="muted"></span>
+  </div>
+  {{with .Error}}<p class="error">Could not read the logs: {{.}}</p>{{end}}
+  <div class="card logbox" id="logbox" tabindex="0">
+    <table class="log"><tbody id="log">
+    {{range .Entries}}
+      <tr data-level="{{.Level}}"><td class="lt">{{.Time.Format "Jan 02 15:04:05"}}</td><td class="ll"><span class="lv {{.Level}}">{{.Level}}</span></td><td class="lm">{{.Message}}{{with .Fields}} <span class="lf">{{.}}</span>{{end}}</td></tr>
+    {{end}}
+    </tbody></table>
+  </div>
+  <p class="muted">The last 500 lines, then live. Times are UTC. Logs include Telegram IDs: they are for operators only.</p>
+  <script src="/admin/static/logs.js"></script>
+  {{end}}
+</main>
+{{template "foot"}}

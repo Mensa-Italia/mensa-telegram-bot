@@ -18,15 +18,25 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/botlogs"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/config"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/tg"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/web"
 )
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
 		os.Exit(runHealthcheck())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "-logrelay" {
+		if err := runLogRelay(); err != nil {
+			slog.Error("log relay stopped", "error", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(); err != nil {
 		slog.Error("admin panel stopped", "error", err)
@@ -59,15 +69,28 @@ func run() error {
 	}
 	defer st.Close()
 
-	srv := &web.Server{
-		Store: st, Admins: cfg.Admins, PublicURL: cfg.PublicURL,
-		DevLogLinks: cfg.DevLogLinks, Log: log,
-	}
+	var sender tg.Sender
 	if cfg.BotToken != "" {
-		srv.Sender = tg.New(cfg.BotToken)
+		sender = tg.New(cfg.BotToken)
 	}
 	if cfg.DevLogLinks {
 		log.Warn("DEV_LOG_LINKS is on: sign-in links are logged, not sent. Never use this in production.")
+		if sender == nil {
+			log.Warn("no BOT_TOKEN: broadcasts and test sends are only logged")
+			sender = tg.LogSender{Log: log.Info, Delay: 20 * time.Millisecond}
+		}
+	}
+
+	worker := (&broadcast.Worker{Pool: st.Pool, Sender: sender, PerSecond: cfg.BroadcastPerSecond, Log: log}).Init()
+	go worker.Run(ctx)
+	go trends.Run(ctx, st.Pool, log)
+
+	srv := &web.Server{
+		Store: st, Sender: sender, Admins: cfg.Admins, PublicURL: cfg.PublicURL,
+		DevLogLinks: cfg.DevLogLinks, Broadcaster: worker, Log: log,
+	}
+	if cfg.LogRelayURL != "" {
+		srv.Logs = &botlogs.Client{BaseURL: cfg.LogRelayURL}
 	}
 
 	httpSrv := &http.Server{

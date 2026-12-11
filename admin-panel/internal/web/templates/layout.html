@@ -14,3 +14,16 @@
 </body>
 </html>
 {{end}}
+
+{{define "nav"}}
+<header class="bar">
+  <strong>Mensa bot admin</strong>
+  <nav>
+    <a href="/admin/" class="{{if eq . "dashboard"}}on{{end}}">Dashboard</a>
+    <a href="/admin/trends" class="{{if eq . "trends"}}on{{end}}">Trends</a>
+    <a href="/admin/broadcasts" class="{{if eq . "broadcasts"}}on{{end}}">Broadcasts</a>
+    <a href="/admin/logs" class="{{if eq . "logs"}}on{{end}}">Bot logs</a>
+  </nav>
+  <form method="post" action="/admin/logout"><button class="link" type="submit">Sign out</button></form>
+</header>
+{{end}}

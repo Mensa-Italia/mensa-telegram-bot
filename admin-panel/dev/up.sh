@@ -20,9 +20,11 @@ cd "$(dirname "$0")/.."
 net=mensa-admin-dev
 pg=mensa-admin-dev-pg
 app=mensa-admin-dev-panel
+fakebot=mensa-admin-dev-fakebot
+relay=mensa-admin-dev-relay
 
 docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
-docker rm -f "$pg" "$app" >/dev/null 2>&1 || true
+docker rm -f "$pg" "$app" "$fakebot" "$relay" >/dev/null 2>&1 || true
 
 echo "→ postgres with the bot's schema and fake data"
 docker run -d --name "$pg" --network "$net" \
@@ -40,16 +42,33 @@ docker exec -i "$pg" psql -q -v ON_ERROR_STOP=1 -U mensa -d mensa -v pw="'devpan
 echo "→ building the panel image"
 docker build -q -t mensa-admin-panel:dev . >/dev/null
 
+echo "→ a fake bot that logs like the real one, and the log relay reading it"
+docker run -d --name "$fakebot" --network "$net" alpine:3 sh -c '
+  i=0; while true; do i=$((i+1))
+    ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    case $((i % 9)) in
+      0) echo "{\"timestamp\":\"$ts\",\"level\":\"WARN\",\"message\":\"Join request from an unregistered user buffered\",\"caller\":\"join_request_handler.go:88\",\"fields\":{\"user_id\":$((900000+i)),\"group_id\":-1001}}";;
+      4) echo "{\"timestamp\":\"$ts\",\"level\":\"ERROR\",\"message\":\"Failed to approve join request\",\"caller\":\"approve_handler.go:61\",\"fields\":{\"error\":\"Bad Request: HIDE_REQUESTER_MISSING\",\"user_id\":$((800000+i))}}";;
+      *) echo "{\"timestamp\":\"$ts\",\"level\":\"INFO\",\"message\":\"Join request approved\",\"caller\":\"join_request_handler.go:120\",\"fields\":{\"user_id\":$((100000+i)),\"group_id\":-1002}}";;
+    esac; sleep 2; done' >/dev/null
+# The relay holds the Docker socket; here it reads a container (no Swarm locally).
+docker run -d --name "$relay" --network "$net" --user 0 \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e HTTP_ADDR=:8082 -e LOG_RELAY_CONTAINER="$fakebot" mensa-admin-panel:dev -logrelay >/dev/null
+
 echo "→ starting the panel"
 docker run -d --name "$app" --network "$net" -p 127.0.0.1:8081:8081 \
   -e DB_HOST="$pg" -e DB_USER=mensa_admin -e DB_PASSWORD=devpanel -e DB_NAME=mensa \
   -e PUBLIC_URL=http://localhost:8081/admin \
+  -e LOG_RELAY_URL="http://$relay:8082" \
   -e ADMIN_TELEGRAM_IDS="${ADMIN_TELEGRAM_IDS:-111}" \
   -e BOT_TOKEN="${BOT_TOKEN:-}" \
   -e DEV_LOG_LINKS="$([ -z "${BOT_TOKEN:-}" ] && echo true || echo false)" \
   mensa-admin-panel:dev >/dev/null
 
-sleep 2
+sleep 3
+# Fake history for the Trends page (the panel has created its tables by now).
+docker exec -i "$pg" psql -q -U mensa -d mensa < dev/history.sql
 docker logs "$app" 2>&1 | tail -3
 echo
 echo "Open http://localhost:8081/admin  (logs: docker logs -f $app)"

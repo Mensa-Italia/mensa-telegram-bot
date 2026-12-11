@@ -10,11 +10,19 @@ Either one can crash, be redeployed or be removed without touching the other.
 | Bot token | `sendMessage` only, for sign-in links. | Telegram allows one *update consumer* per token, and that is the bot. Sending does not compete with polling. Sign-in requests are rate-limited (1 per ID per minute, 10 per minute overall). |
 | `ADMIN_TELEGRAM_IDS` | Who may sign in. | Read-only, same value as the bot. |
 | Traefik host | Routes only `/admin`. | It is a separate router. Every other path still goes to the bot, unchanged. |
+| Docker (logs) | The **log relay**, a second container from the same image, streams the bot service's logs to the panel. | The relay is the only container that has the Docker socket. The target service is fixed in its environment, so requests cannot choose it, and the only inputs it takes are `tail`, `since` and `follow`. It sits on a private overlay network with the panel, has no Traefik route and no published port. It reads, and never calls anything else. |
 
-## What it does (so far)
+## What it does
 
 - **Sign-in without passwords.** Enter your Telegram ID, and if it is in `ADMIN_TELEGRAM_IDS` the bot account DMs you a one-time link (10 minutes, single use). The link opens a page with a button. The token is only consumed by the button's POST, so link previews cannot burn it. You then get a 12h session (HttpOnly, Secure, SameSite=Strict cookie). The admin list is checked again on every request. Only SHA-256 hashes of tokens are stored.
 - **Dashboard** of aggregated figures, refreshed every 15s: members (Italian / international, by language), groups and their member counts, buffered join requests, removals still owed after `/elimina`, and members never synced or in no group.
+- **Trends.** The bot keeps no history, so the panel snapshots the counts every hour into `admin_panel.daily_stats`. You get line charts over 30, 90 or 365 days, with a table view. History starts the day the panel is deployed.
+- **Broadcasts** to every active member, in their language:
+  - texts in IT (required, and the fallback for everyone else), EN, ES and DE, as plain text or Telegram HTML;
+  - a test send to yourself, then a review page where you must type the number of recipients;
+  - live progress, and a cancel button.
+  - The recipient list is frozen at start. Nobody gets the message twice: if the panel dies mid-send, the affected row is marked `unknown` and is never resent. One broadcast runs at a time. The rate is 10 msg/s (`BROADCAST_PER_SECOND`, max 25), which leaves most of Telegram's per-token limit to the bot.
+- **Bot logs**, live: the last 500 lines and then a stream, with level and text filters.
 
 ## Try it locally
 
@@ -25,7 +33,7 @@ You need Docker. No compose is required, and you need neither a bot nor the real
 ./dev/down.sh      # remove everything
 ```
 
-This starts Postgres with the bot's **real** schema and about 640 fake members, plus the production role. The panel connects as that role.
+This starts Postgres with the bot's **real** schema, about 640 fake members, 120 days of fake history and the production role. The panel connects as that role. The bench also runs a fake bot that logs the way the real one does, and the log relay reading it. Without `BOT_TOKEN`, broadcasts and test sends are only logged, so you can run a real broadcast to the fake members safely.
 
 - Without `BOT_TOKEN`, the sign-in link is printed in the panel's logs (`docker logs mensa-admin-dev-panel`). On the login page enter `111`.
 - To receive the link on Telegram, use your own ID and a bot whose Start you have pressed: `BOT_TOKEN=... ADMIN_TELEGRAM_IDS=<your id> ./dev/up.sh`.

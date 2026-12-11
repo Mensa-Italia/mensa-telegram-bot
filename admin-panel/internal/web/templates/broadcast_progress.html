@@ -1,0 +1,18 @@
+{{define "broadcast_progress"}}
+<section class="card">
+  <h2>Broadcast #{{.ID}} <span class="pill {{.Status}}">{{.Status}}</span></h2>
+  <progress class="big" max="100" value="{{pct1 .Percent}}"></progress>
+  <p>{{.Done}} of {{.Total}} handled{{if eq .Status "sending"}} <span class="live">live</span>{{end}}</p>
+  <dl>
+    <dt>Delivered</dt><dd>{{index .Counts "sent"}}</dd>
+    <dt>Blocked the bot / account gone</dt><dd>{{index .Counts "blocked"}}</dd>
+    <dt>Failed</dt><dd class="{{if index .Counts "failed"}}warn{{end}}">{{index .Counts "failed"}}</dd>
+    <dt>Unknown (panel restarted mid-send, not resent)</dt><dd>{{index .Counts "unknown"}}</dd>
+    <dt>Not sent yet</dt><dd>{{index .Counts "pending"}}</dd>
+  </dl>
+  <p class="muted">Started {{.CreatedAt.Format "2006-01-02 15:04:05"}}{{with .FinishedAt}} · ended {{.Format "15:04:05"}}{{end}}</p>
+  {{if eq .Status "sending"}}
+  <form method="post" action="/admin/broadcasts/{{.ID}}/cancel"><button class="danger" type="submit">Cancel the rest</button></form>
+  {{end}}
+</section>
+{{end}}

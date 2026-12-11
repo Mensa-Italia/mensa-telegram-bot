@@ -29,6 +29,9 @@ services:
       ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:?set ADMIN_TELEGRAM_IDS, the same list as the bot}
       PUBLIC_URL: ${PUBLIC_URL:-https://telegrambot.svc.mensa.it/admin}
       HTTP_ADDR: ":8081"
+      LOG_RELAY_URL: http://log-relay:8082
+      # Broadcast send rate. Telegram allows ~30/s per token and the bot shares it.
+      BROADCAST_PER_SECOND: ${BROADCAST_PER_SECOND:-10}
 
     secrets:
       - mensa_admin_db_password
@@ -37,6 +40,7 @@ services:
     networks:
       - mensa-internal
       - traefik-mensa
+      - relay
 
     deploy:
       replicas: 1
@@ -60,7 +64,41 @@ services:
         - "traefik.http.routers.mensa-admin.service=mensa-admin-svc"
         - "traefik.http.services.mensa-admin-svc.loadbalancer.server.port=8081"
 
+  # -------------------------------------------------------------------------------------
+  # The log relay: the ONLY container here that can see Docker. Same image, `-logrelay`
+  # mode. It streams the logs of the bot's service and nothing else (the target is fixed
+  # here, not chosen by requests), only to the panel, over the private `relay` network. No
+  # Traefik route, no published port, no egress.
+  # -------------------------------------------------------------------------------------
+  log-relay:
+    image: ghcr.io/mensa-italia/mensa-telegram-bot-admin:${ADMIN_VERSION:?set ADMIN_VERSION}
+    command: ["-logrelay"]
+    # The socket is root:docker 0660; the distroless nonroot user cannot open it.
+    user: "0"
+    environment:
+      HTTP_ADDR: ":8082"
+      LOG_RELAY_SERVICE: ${BOT_SERVICE:-mensa-telegram-bot_mensa-bot}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - relay
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      placement:
+        # Service logs are only served by a manager node.
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          memory: 64M
+
 networks:
+  relay:
+    driver: overlay
+    internal: true
   mensa-internal:
     external: true
     # The bot stack's network: "<bot stack name>_mensa-internal".
