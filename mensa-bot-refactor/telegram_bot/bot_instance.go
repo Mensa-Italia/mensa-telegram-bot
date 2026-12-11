@@ -142,6 +142,12 @@ func GetChatMember(ctx context.Context, chatID, userID int64) (*models.ChatMembe
 	})
 }
 
+// GetBotChatMember returns the bot's own membership in a chat: its status and, for an admin,
+// the rights it holds. One API call.
+func GetBotChatMember(ctx context.Context, chatID int64) (*models.ChatMember, error) {
+	return GetChatMember(ctx, chatID, BotID())
+}
+
 // GetChatAdministrators lists the administrators of a chat (creator included, bots included).
 func GetChatAdministrators(ctx context.Context, chatID int64) ([]models.ChatMember, error) {
 	b, err := Get()

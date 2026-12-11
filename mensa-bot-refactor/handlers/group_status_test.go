@@ -10,6 +10,7 @@ import (
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/database"
 	"github.com/Mensa-Italia/mensa-telegram-bot/internal/testtg"
+	tb "github.com/Mensa-Italia/mensa-telegram-bot/telegram_bot"
 )
 
 const (
@@ -64,8 +65,9 @@ func TestBotJoiningRecordsStatusAndTitle(t *testing.T) {
 	if g := storedGroup(t, grpA); g.Status != database.GroupStatusMember || g.Title != "Mensa Piemonte" {
 		t.Fatalf("got %+v", g)
 	}
-	if len(adminAlerts()) != 0 {
-		t.Fatal("joining is not an alert")
+	// Joining as a plain member IS an alert now: the bot is blind to join requests.
+	if a := adminAlerts(); len(a) != 1 || !strings.Contains(a[0].Text, "plain member") || !strings.Contains(a[0].Text, "Ban users") {
+		t.Fatalf("want one plain-member alert, got %+v", a)
 	}
 
 	MyChatMemberHandler(context.Background(), nil, botStatusUpdate(grpA, "Mensa Piemonte", 1, models.ChatMemberTypeMember, models.ChatMemberTypeAdministrator))
@@ -182,7 +184,7 @@ func TestProfileHidesLeftGroups(t *testing.T) {
 }
 
 func TestFormatGroups(t *testing.T) {
-	if msg := FormatGroups(nil, nil); !strings.Contains(msg, "No groups") {
+	if msg := FormatGroups(nil, nil, nil); !strings.Contains(msg, "No groups") {
 		t.Fatalf("empty: %q", msg)
 	}
 	now := time.Now()
@@ -191,7 +193,7 @@ func TestFormatGroups(t *testing.T) {
 		{GroupID: 1, Status: database.GroupStatusAdmin, Title: "Mensa <Roma>", UpdatedAt: now},
 		{GroupID: 2, Status: database.GroupStatusMember, UpdatedAt: now},
 		{GroupID: 4, Status: ""},
-	}, map[int64]int{1: 12})
+	}, map[int64]int{1: 12}, nil)
 	for _, want := range []string{
 		"4 group(s)", "1 admin · 1 not admin · 1 unknown · 1 left", "cannot approve join requests",
 		"Mensa &lt;Roma&gt;</b> · admin · 12 member(s)", "(no title recorded)", "status unknown",
@@ -213,5 +215,76 @@ func TestGroupsCommandForAdmin(t *testing.T) {
 
 	if a := adminAlerts(); len(a) != 1 || !strings.Contains(a[0].Text, "Mensa Toscana") {
 		t.Fatalf("want the group list, got %+v", a)
+	}
+}
+
+func adminUpdate(groupID int64, oldStatus models.ChatMemberType, invite, restrict bool) *models.Update {
+	u := botStatusUpdate(groupID, "Mensa Lombardia", 1, oldStatus, models.ChatMemberTypeAdministrator)
+	u.MyChatMember.NewChatMember.Administrator = &models.ChatMemberAdministrator{CanInviteUsers: invite, CanRestrictMembers: restrict}
+	return u
+}
+
+func TestPromotionWithFullRightsOnlyWarnsAboutBacklog(t *testing.T) {
+	setupGroupTests(t)
+	MyChatMemberHandler(context.Background(), nil, adminUpdate(grpA, models.ChatMemberTypeMember, true, true))
+	a := adminAlerts()
+	if len(a) != 1 || !strings.Contains(a[0].Text, "BEFORE now never reached") {
+		t.Fatalf("want the backlog note only, got %+v", a)
+	}
+}
+
+func TestPromotionMissingInviteRightAlerts(t *testing.T) {
+	setupGroupTests(t)
+	MyChatMemberHandler(context.Background(), nil, adminUpdate(grpA, models.ChatMemberTypeMember, false, true))
+	var found bool
+	for _, c := range adminAlerts() {
+		if strings.Contains(c.Text, "invite users") && strings.Contains(c.Text, "NOT delivered") && !strings.Contains(c.Text, "cannot remove") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("want a missing-invite alert, got %+v", adminAlerts())
+	}
+}
+
+// admin -> admin used to fall into the "restriction tweaks" early return.
+func TestRightsChangeAlertsOnlyWhenARightIsMissing(t *testing.T) {
+	setupGroupTests(t)
+	MyChatMemberHandler(context.Background(), nil, adminUpdate(grpA, models.ChatMemberTypeAdministrator, true, true))
+	if len(adminAlerts()) != 0 {
+		t.Fatalf("an unrelated edit must stay quiet, got %+v", adminAlerts())
+	}
+	MyChatMemberHandler(context.Background(), nil, adminUpdate(grpA, models.ChatMemberTypeAdministrator, true, false))
+	a := adminAlerts()
+	if len(a) != 1 || !strings.Contains(a[0].Text, "Ban users") || strings.Contains(a[0].Text, "NOT delivered") {
+		t.Fatalf("want a missing-restrict alert, got %+v", a)
+	}
+}
+
+func TestGroupsCommandShowsBotRights(t *testing.T) {
+	setupGroupTests(t)
+	repo := database.NewGroupRepository()
+	_ = repo.SetStatus(grpA, database.GroupStatusAdmin, "Mensa Ok")
+	_ = repo.SetStatus(grpB, database.GroupStatusAdmin, "Mensa NoInvite")
+	_ = repo.SetStatus(grpC, database.GroupStatusAdmin, "Mensa Broken")
+	botID := tb.BotID()
+	fakeTG.SetStatus(grpA, botID, "administrator")
+	fakeTG.SetStatus(grpB, botID, "administrator")
+	fakeTG.SetRights(grpB, botID, false, true)
+	fakeTG.Fail("getChatMember", grpC, 0, testtg.ErrTransient)
+
+	GroupsCommandHandler(context.Background(), nil, privateCommand(grpAlertAdmin, "/groups"))
+
+	a := adminAlerts()
+	if len(a) != 1 {
+		t.Fatalf("want one list, got %+v", a)
+	}
+	for _, want := range []string{"invite: ✅ · restrict: ✅", "invite: ❌ · restrict: ✅ (join requests NOT delivered)", "could not check"} {
+		if !strings.Contains(a[0].Text, want) {
+			t.Fatalf("list is missing %q: %s", want, a[0].Text)
+		}
+	}
+	if n := len(fakeTG.Calls("getChatMember")); n != 3 {
+		t.Fatalf("want one getChatMember per admin group, got %d", n)
 	}
 }

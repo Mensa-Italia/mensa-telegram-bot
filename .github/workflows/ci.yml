@@ -35,6 +35,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          # "1.26" alone resolves to whatever 1.26.x the runner has cached, which lags behind the
+          # security releases govulncheck checks against. check-latest makes it the newest patch.
+          check-latest: true
           cache-dependency-path: mensa-bot-refactor/go.sum
 
       - name: Verify go.mod is tidy
@@ -85,6 +88,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          # "1.26" alone resolves to whatever 1.26.x the runner has cached, which lags behind the
+          # security releases govulncheck checks against. check-latest makes it the newest patch.
+          check-latest: true
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - name: govulncheck
         working-directory: ${{ matrix.module }}
@@ -105,6 +111,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
+          # "1.26" alone resolves to whatever 1.26.x the runner has cached, which lags behind the
+          # security releases govulncheck checks against. check-latest makes it the newest patch.
+          check-latest: true
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - name: Build
         working-directory: ${{ matrix.module }}
