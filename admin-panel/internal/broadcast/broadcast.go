@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log/slog"
 	"strings"
 	"time"
@@ -82,9 +81,20 @@ func (t Texts) Validate() error {
 	return nil
 }
 
-// Plain turns text typed in the form into Telegram HTML: everything is escaped, so a "<3"
-// cannot make Telegram reject the message.
-func Plain(text string) string { return html.EscapeString(text) }
+// Formats of a broadcast's texts.
+const (
+	FormatPlain = "plain" // escaped at send time: a "<3" cannot make Telegram reject it
+	FormatHTML  = "html"  // Telegram's HTML subset, sent as written
+)
+
+// Render turns a text as typed into what is sent to Telegram (parse_mode HTML). Telegram
+// only needs &, < and > escaped.
+func Render(format, text string) string {
+	if format == FormatHTML {
+		return text
+	}
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
+}
 
 // Audience is how many members would receive a broadcast, per language.
 type Audience struct {
@@ -112,10 +122,14 @@ func CountAudience(ctx context.Context, pool *pgxpool.Pool) (Audience, error) {
 	return a, rows.Err()
 }
 
-// Start creates a broadcast and freezes its recipient list, in one transaction.
-func Start(ctx context.Context, pool *pgxpool.Pool, adminID int64, texts Texts) (int64, error) {
+// Start creates a broadcast and freezes its recipient list, in one transaction. texts are
+// stored as typed; format says how to render them at send time.
+func Start(ctx context.Context, pool *pgxpool.Pool, adminID int64, texts Texts, format string) (int64, error) {
 	if err := texts.Validate(); err != nil {
 		return 0, err
+	}
+	if format != FormatHTML {
+		format = FormatPlain
 	}
 	raw, err := json.Marshal(texts)
 	if err != nil {
@@ -128,8 +142,8 @@ func Start(ctx context.Context, pool *pgxpool.Pool, adminID int64, texts Texts) 
 	defer tx.Rollback(ctx)
 
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO admin_panel.broadcasts (created_by, status, texts) VALUES ($1, $2, $3) RETURNING id`,
-		adminID, StatusSending, raw).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO admin_panel.broadcasts (created_by, status, texts, format) VALUES ($1, $2, $3, $4) RETURNING id`,
+		adminID, StatusSending, raw, format).Scan(&id)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // broadcasts_one_sending
 		return 0, ErrAlreadySending
@@ -163,6 +177,7 @@ type Summary struct {
 	FinishedAt *time.Time
 	Status     string
 	Texts      Texts
+	Format     string
 	Total      int64
 	Counts     map[string]int64 // recipient state -> count
 }
@@ -198,7 +213,7 @@ func List(ctx context.Context, pool *pgxpool.Pool) ([]Summary, error) {
 }
 
 func list(ctx context.Context, pool *pgxpool.Pool, tail string, args ...any) ([]Summary, error) {
-	rows, err := pool.Query(ctx, `SELECT b.id, b.created_by, b.created_at, b.finished_at, b.status, b.texts, b.total,
+	rows, err := pool.Query(ctx, `SELECT b.id, b.created_by, b.created_at, b.finished_at, b.status, b.texts, b.format, b.total,
 		COALESCE((SELECT jsonb_object_agg(status, n) FROM (
 			SELECT status, count(*) AS n FROM admin_panel.broadcast_recipients r WHERE r.broadcast_id = b.id GROUP BY status) c), '{}')
 		FROM admin_panel.broadcasts b `+tail, args...)
@@ -210,7 +225,7 @@ func list(ctx context.Context, pool *pgxpool.Pool, tail string, args ...any) ([]
 	for rows.Next() {
 		var s Summary
 		var texts, counts []byte
-		if err := rows.Scan(&s.ID, &s.CreatedBy, &s.CreatedAt, &s.FinishedAt, &s.Status, &texts, &s.Total, &counts); err != nil {
+		if err := rows.Scan(&s.ID, &s.CreatedBy, &s.CreatedAt, &s.FinishedAt, &s.Status, &texts, &s.Format, &s.Total, &counts); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(texts, &s.Texts); err != nil {
@@ -284,7 +299,8 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) drain(ctx context.Context) error {
 	var id int64
 	var raw []byte
-	err := w.Pool.QueryRow(ctx, `SELECT id, texts FROM admin_panel.broadcasts WHERE status = $1`, StatusSending).Scan(&id, &raw)
+	var format string
+	err := w.Pool.QueryRow(ctx, `SELECT id, texts, format FROM admin_panel.broadcasts WHERE status = $1`, StatusSending).Scan(&id, &raw, &format)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -344,7 +360,7 @@ func (w *Worker) drain(ctx context.Context) error {
 				return err
 			}
 			next = time.Now().Add(interval)
-			if err := w.deliver(ctx, id, r.id, texts.For(r.lang)); err != nil {
+			if err := w.deliver(ctx, id, r.id, Render(format, texts.For(r.lang))); err != nil {
 				return err
 			}
 		}

@@ -105,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /admin/{$}", s.requireAdmin(s.dashboard))
 	mux.Handle("GET /admin/stats", s.requireAdmin(s.statsFragment))
 
+	mux.Handle("GET /admin/trends", s.requireAdmin(s.trendsPage))
 	mux.Handle("GET /admin/broadcasts", s.requireAdmin(s.broadcastsPage))
 	mux.Handle("POST /admin/broadcasts/test", s.requireAdmin(s.broadcastTest))
 	mux.Handle("POST /admin/broadcasts/review", s.requireAdmin(s.broadcastReview))

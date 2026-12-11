@@ -15,7 +15,10 @@ import (
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/testpg"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
 )
+
+var trendsDay = trends.Day
 
 var st *store.Store
 
@@ -310,7 +313,7 @@ func TestBroadcastFlow(t *testing.T) {
 		t.Fatalf("test send: %d %s", rec.Code, rec.Body.String())
 	}
 	last := e.sender.sent[adminID][len(e.sender.sent[adminID])-1]
-	if !strings.Contains(last, "Ciao &lt;3") {
+	if !strings.Contains(last, "Ciao &lt;3") || strings.Contains(last, "&amp;lt;") {
 		t.Fatalf("test message not escaped: %q", last)
 	}
 	for i := 501; i <= 503; i++ {
@@ -378,5 +381,27 @@ func TestBroadcastPagesNeedASession(t *testing.T) {
 	}
 	if rec := e.do("POST", "/admin/broadcasts", url.Values{"text_it": {"x"}, "confirm": {"0"}}, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("POST start without session: %d", rec.Code)
+	}
+}
+
+func TestTrendsPage(t *testing.T) {
+	e := newEnv(t)
+	cookie := e.signIn()
+	ctx := context.Background()
+	st.Pool.Exec(ctx, `TRUNCATE admin_panel.daily_stats`)
+	if rec := e.do("GET", "/admin/trends", nil, cookie); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Not enough history") {
+		t.Fatalf("empty: %d", rec.Code)
+	}
+	for i := 0; i < 5; i++ {
+		day := time.Now().AddDate(0, 0, -i)
+		st.Pool.Exec(ctx, `INSERT INTO admin_panel.daily_stats VALUES ($1, $2, 3, 4, 5, 6, now())`, trendsDay(day), 100+i)
+	}
+	rec := e.do("GET", "/admin/trends?days=30", nil, cookie)
+	body := rec.Body.String()
+	if rec.Code != 200 || strings.Count(body, `<svg class="chart"`) != 5 || !strings.Contains(body, "Table view") {
+		t.Fatalf("with history: %d", rec.Code)
+	}
+	if !strings.Contains(body, "−4 in this period") {
+		t.Fatal("members fell from 104 to 100: delta not shown")
 	}
 }

@@ -20,13 +20,13 @@
     <pre class="preview">{{$.Message .}}</pre>
   </section>
   {{end}}{{end}}
-  <p class="muted">Shown as Telegram will receive it{{if eq .Format "html"}} (HTML is rendered by Telegram){{end}}. Use "Send test to me" to see it for real.</p>
+  <p class="muted">{{if eq .Format "html"}}HTML source: Telegram renders the tags.{{else}}Plain text, exactly as members will read it.{{end}} Use "Send test to me" to see it in Telegram.</p>
 
   <form method="post" action="/admin/broadcasts" class="card confirm">
     {{range .Langs}}<input type="hidden" name="text_{{.}}" value="{{$.Text .}}">{{end}}
     <input type="hidden" name="format" value="{{.Format}}">
     {{with .Error}}<p class="error">{{.}}</p>{{end}}
-    <label>Type <strong>{{.Audience.Total}}</strong> to confirm
+    <label><span>Type <strong>{{.Audience.Total}}</strong> to confirm</span>
       <input name="confirm" inputmode="numeric" autocomplete="off" required>
     </label>
     <div class="actions">

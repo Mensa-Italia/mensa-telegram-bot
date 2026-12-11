@@ -78,3 +78,30 @@ button.danger { background: var(--bad); }
 .pill.done { background: var(--ok); color: #000; }
 .pill.cancelled { background: var(--line); }
 progress.big { height: 12px; margin: 8px 0; }
+/* Charts. Series color from the dataviz reference palette (blue, slot 1), validated
+   against both card surfaces (>= 3:1). Text never wears it. */
+:root { --series-1: #257de0; --grid: #e9ecef; }
+@media (prefers-color-scheme: dark) { :root { --series-1: #338ced; --grid: #262c34; } }
+.filters { display: flex; gap: 6px; margin-bottom: 12px; }
+.chip { padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); text-decoration: none; font-size: 13px; }
+.chip.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.multiples { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.chartcard { margin: 0; position: relative; }
+.chartcard + .chartcard { margin-top: 0; }
+figcaption { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.ctitle { font-weight: 600; }
+.cdelta { font-size: 13px; }
+svg.chart { width: 100%; height: auto; display: block; overflow: visible; outline: none; }
+svg.chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .tick { fill: var(--muted); font-size: 11px; }
+.chart .line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .area { fill: var(--series-1); opacity: 0.1; }
+.chart .dot, .chart .hoverdot { fill: var(--series-1); stroke: var(--card); stroke-width: 2; }
+.chart .endlabel { fill: var(--fg); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart .crosshair { stroke: var(--muted); stroke-width: 1; }
+.chart .hit { fill: transparent; cursor: crosshair; }
+.tooltip { position: absolute; top: 34px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 13px; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); white-space: nowrap; }
+.tooltip strong { font-variant-numeric: tabular-nums; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 10px; }

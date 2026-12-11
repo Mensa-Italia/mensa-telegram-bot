@@ -26,14 +26,8 @@ type composeForm struct {
 
 func (f composeForm) Text(lang string) string { return f.Texts[lang] }
 
-// Message is the text as it will be sent (escaped unless the admin chose HTML).
-func (f composeForm) Message(lang string) string {
-	t := f.Texts.For(lang)
-	if f.Format == "html" {
-		return t
-	}
-	return broadcast.Plain(t)
-}
+// Message is the text members with this language receive, as typed.
+func (f composeForm) Message(lang string) string { return f.Texts.For(lang) }
 
 // Fallback reports whether members with this language get the fallback text.
 func (f composeForm) Fallback(lang string) bool { return strings.TrimSpace(f.Texts[lang]) == "" }
@@ -48,21 +42,6 @@ func readCompose(r *http.Request) composeForm {
 		f.Texts[l] = strings.ReplaceAll(r.PostFormValue("text_"+l), "\r\n", "\n")
 	}
 	return f
-}
-
-func (f composeForm) wire() broadcast.Texts {
-	out := broadcast.Texts{}
-	for _, l := range broadcast.Languages {
-		if strings.TrimSpace(f.Texts[l]) == "" {
-			continue
-		}
-		if f.Format == "html" {
-			out[l] = f.Texts[l]
-		} else {
-			out[l] = broadcast.Plain(f.Texts[l])
-		}
-	}
-	return out
 }
 
 func (s *Server) broadcastsPage(w http.ResponseWriter, r *http.Request, _ int64) {
@@ -97,13 +76,12 @@ func (s *Server) broadcastTest(w http.ResponseWriter, r *http.Request, adminID i
 		s.renderCompose(w, r, http.StatusBadRequest, f)
 		return
 	}
-	wire := f.wire()
 	var sent []string
 	for _, l := range broadcast.Languages {
-		text, ok := wire[l]
-		if !ok {
+		if strings.TrimSpace(f.Texts[l]) == "" {
 			continue
 		}
+		text := broadcast.Render(f.Format, f.Texts[l])
 		if err := s.Sender.Send(r.Context(), adminID, fmt.Sprintf("🧪 <i>Test · %s</i>\n\n%s", strings.ToUpper(l), text)); err != nil {
 			f.Error = fmt.Sprintf("The %s test was rejected by Telegram: %v", strings.ToUpper(l), err)
 			s.renderCompose(w, r, http.StatusBadRequest, f)
@@ -147,7 +125,7 @@ func (s *Server) broadcastStart(w http.ResponseWriter, r *http.Request, adminID 
 		s.render(w, http.StatusBadRequest, "broadcast_review.html", f)
 		return
 	}
-	id, err := broadcast.Start(r.Context(), s.pool(), adminID, f.wire())
+	id, err := broadcast.Start(r.Context(), s.pool(), adminID, f.Texts, f.Format)
 	if errors.Is(err, broadcast.ErrAlreadySending) {
 		f.Error = "Another broadcast is still sending. Wait for it to finish or cancel it."
 		s.render(w, http.StatusConflict, "broadcast_review.html", f)

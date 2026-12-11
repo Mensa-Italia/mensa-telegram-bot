@@ -92,7 +92,8 @@ func (s *Store) migrate(ctx context.Context) error {
 			created_by  bigint NOT NULL,
 			created_at  timestamptz NOT NULL DEFAULT now(),
 			status      text NOT NULL,
-			texts       jsonb NOT NULL,
+			texts       jsonb NOT NULL, -- as typed by the admin
+			format      text NOT NULL,  -- plain (escaped at send) or html
 			total       int NOT NULL DEFAULT 0,
 			finished_at timestamptz
 		);
@@ -108,6 +109,18 @@ func (s *Store) migrate(ctx context.Context) error {
 			updated_at   timestamptz,
 			PRIMARY KEY (broadcast_id, telegram_id)
 		);
+		-- One row per day: the latest hourly snapshot of the dashboard counts. The bot's
+		-- tables keep no history (users has no created_at), so this is where trends come from.
+		CREATE TABLE IF NOT EXISTS admin_panel.daily_stats (
+			day           date PRIMARY KEY,
+			members       bigint NOT NULL,
+			international bigint NOT NULL,
+			active_groups int NOT NULL,
+			pending_joins bigint NOT NULL,
+			removals      bigint NOT NULL,
+			updated_at    timestamptz NOT NULL
+		);
+
 		CREATE INDEX IF NOT EXISTS broadcast_recipients_pending ON admin_panel.broadcast_recipients (broadcast_id) WHERE status = 'pending';
 	`)
 	return err

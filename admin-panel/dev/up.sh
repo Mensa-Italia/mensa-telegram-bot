@@ -49,7 +49,9 @@ docker run -d --name "$app" --network "$net" -p 127.0.0.1:8081:8081 \
   -e DEV_LOG_LINKS="$([ -z "${BOT_TOKEN:-}" ] && echo true || echo false)" \
   mensa-admin-panel:dev >/dev/null
 
-sleep 2
+sleep 3
+# Fake history for the Trends page (the panel has created its tables by now).
+docker exec -i "$pg" psql -q -U mensa -d mensa < dev/history.sql
 docker logs "$app" 2>&1 | tail -3
 echo
 echo "Open http://localhost:8081/admin  (logs: docker logs -f $app)"

@@ -22,6 +22,7 @@ import (
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/config"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/tg"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/trends"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/web"
 )
 
@@ -74,6 +75,7 @@ func run() error {
 
 	worker := (&broadcast.Worker{Pool: st.Pool, Sender: sender, PerSecond: cfg.BroadcastPerSecond, Log: log}).Init()
 	go worker.Run(ctx)
+	go trends.Run(ctx, st.Pool, log)
 
 	srv := &web.Server{
 		Store: st, Sender: sender, Admins: cfg.Admins, PublicURL: cfg.PublicURL,

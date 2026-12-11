@@ -109,6 +109,20 @@ func counts(t *testing.T, id int64) map[string]int64 {
 
 var texts = Texts{"it": "Ciao", "en": "Hello", "de": "Hallo"}
 
+func TestPlainTextIsEscapedAtSendTime(t *testing.T) {
+	setup(t, 1)
+	id, _ := Start(context.Background(), st.Pool, 1, Texts{"it": "Ci vediamo <3"}, FormatPlain)
+	f := newFake()
+	worker(f).drain(context.Background())
+	if f.got[1][0] != "Ci vediamo &lt;3" {
+		t.Fatalf("sent %q", f.got[1][0])
+	}
+	b, _ := Get(context.Background(), st.Pool, id)
+	if b.Texts["it"] != "Ci vediamo <3" || b.Format != FormatPlain {
+		t.Fatalf("stored %+v: must keep the text as typed", b)
+	}
+}
+
 func TestDeliversEveryoneOnceInTheirLanguage(t *testing.T) {
 	setup(t, 10)
 	f := newFake()
@@ -116,7 +130,7 @@ func TestDeliversEveryoneOnceInTheirLanguage(t *testing.T) {
 	f.errs[7] = &tg.APIError{Code: 400, Description: "Bad Request: chat not found"}
 	f.limit[2] = 2 // two 429s, then delivered
 
-	id, err := Start(context.Background(), st.Pool, 1, texts)
+	id, err := Start(context.Background(), st.Pool, 1, texts, FormatPlain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +159,7 @@ func TestDeliversEveryoneOnceInTheirLanguage(t *testing.T) {
 
 func TestRecipientsAreFrozenAtStart(t *testing.T) {
 	setup(t, 3)
-	id, _ := Start(context.Background(), st.Pool, 1, texts)
+	id, _ := Start(context.Background(), st.Pool, 1, texts, FormatPlain)
 	exec(t, `INSERT INTO public.users (telegram_id, mensa_email, first_name, last_name, member_number) VALUES (99, 'late@mensa.it', 'L', 'L', 99)`)
 	f := newFake()
 	worker(f).drain(context.Background())
@@ -159,17 +173,17 @@ func TestRecipientsAreFrozenAtStart(t *testing.T) {
 
 func TestOnlyOneSendingAtATime(t *testing.T) {
 	setup(t, 2)
-	if _, err := Start(context.Background(), st.Pool, 1, texts); err != nil {
+	if _, err := Start(context.Background(), st.Pool, 1, texts, FormatPlain); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Start(context.Background(), st.Pool, 1, texts); !errors.Is(err, ErrAlreadySending) {
+	if _, err := Start(context.Background(), st.Pool, 1, texts, FormatPlain); !errors.Is(err, ErrAlreadySending) {
 		t.Fatalf("second start: %v", err)
 	}
 }
 
 func TestCancelStopsTheRest(t *testing.T) {
 	setup(t, 100)
-	id, _ := Start(context.Background(), st.Pool, 1, texts)
+	id, _ := Start(context.Background(), st.Pool, 1, texts, FormatPlain)
 	f := newFake()
 	n := 0
 	f.onSend = func(int64) {
@@ -190,7 +204,7 @@ func TestCancelStopsTheRest(t *testing.T) {
 // The core guarantee: a crash mid-send never causes a second delivery.
 func TestShutdownMidSendNeverResends(t *testing.T) {
 	setup(t, 5)
-	id, _ := Start(context.Background(), st.Pool, 1, texts)
+	id, _ := Start(context.Background(), st.Pool, 1, texts, FormatPlain)
 
 	// First process: delivers 2, then hangs inside Send for member 3 and is shut down.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -243,7 +257,7 @@ func TestShutdownMidSendNeverResends(t *testing.T) {
 
 func TestRateIsRespected(t *testing.T) {
 	setup(t, 6)
-	Start(context.Background(), st.Pool, 1, texts)
+	Start(context.Background(), st.Pool, 1, texts, FormatPlain)
 	w := (&Worker{Pool: st.Pool, Sender: newFake(), PerSecond: 20}).Init()
 	start := time.Now()
 	w.drain(context.Background())
@@ -264,8 +278,11 @@ func TestValidate(t *testing.T) {
 	if err := (Texts{"it": "x", "de": string(long)}).Validate(); err == nil {
 		t.Error("over-long text accepted")
 	}
-	if Plain("<3 & co") != "&lt;3 &amp; co" {
-		t.Error("plain text not escaped")
+	if Render(FormatPlain, `<3 & "c'è"`) != `&lt;3 &amp; "c'è"` {
+		t.Error("plain text: only & < > must be escaped")
+	}
+	if Render(FormatHTML, "<b>x</b>") != "<b>x</b>" {
+		t.Error("html must be sent as written")
 	}
 	if (Texts{"it": "a", "en": "  "}).For("en") != "a" {
 		t.Error("blank text must fall back to IT")

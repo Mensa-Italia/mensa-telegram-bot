@@ -1,0 +1,40 @@
+{{template "head" "Trends"}}
+{{template "nav" "trends"}}
+<main>
+  <div class="filters">
+    {{range .Ranges}}<a href="/admin/trends?days={{.}}" class="chip {{if eq . $.Days}}on{{end}}">{{.}} days</a>{{end}}
+  </div>
+
+  {{if not .Enough}}
+  <section class="card">
+    <h2>Not enough history yet</h2>
+    <p>The bot's tables keep no history, so the panel records the counts itself, once an hour.
+    {{if .Since}}Recording started on {{.Since}}; the charts appear from the second day.{{else}}Recording starts as soon as the panel runs.{{end}}</p>
+  </section>
+  {{else}}
+  <p class="muted">One point per day, from {{.Since}}. History begins when the panel was first deployed: the bot keeps none. Hover a chart, or focus it and use ← →.</p>
+  <section class="multiples">
+    {{range .Charts}}
+    <figure class="card chartcard" data-points="{{.DataPoints}}" data-unit="{{.Unit}}">
+      <figcaption><span class="ctitle">{{.Title}}</span><span class="cdelta muted">{{.Delta}} in this period</span></figcaption>
+      {{.SVG}}
+      <div class="tooltip" hidden><strong class="tv"></strong> <span class="tu"></span><br><span class="td muted"></span></div>
+    </figure>
+    {{end}}
+  </section>
+
+  <details class="card">
+    <summary>Table view</summary>
+    <table>
+      <thead><tr><th>Day</th><th class="num">Members</th><th class="num">International</th><th class="num">Groups</th><th class="num">Waiting requests</th><th class="num">Owed removals</th></tr></thead>
+      <tbody>
+      {{range .Points}}
+        <tr><td>{{.Day.Format "2006-01-02"}}</td><td class="num">{{.Members}}</td><td class="num">{{.International}}</td><td class="num">{{.ActiveGroups}}</td><td class="num">{{.PendingJoins}}</td><td class="num">{{.Removals}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </details>
+  {{end}}
+</main>
+<script src="/admin/static/chart.js"></script>
+{{template "foot"}}

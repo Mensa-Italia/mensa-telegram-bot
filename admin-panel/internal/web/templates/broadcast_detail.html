@@ -6,7 +6,7 @@
   {{template "broadcast_progress" .}}
   </div>
   {{range $l, $t := .Texts}}
-  <section class="card"><h3>{{upper $l}}</h3><pre class="preview">{{$t}}</pre></section>
+  <section class="card"><h3>{{upper $l}}{{if eq $.Format "html"}} <span class="muted">· HTML</span>{{end}}</h3><pre class="preview">{{$t}}</pre></section>
   {{end}}
 </main>
 <script src="/admin/static/panel.js"></script>
