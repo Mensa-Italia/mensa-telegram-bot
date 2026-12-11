@@ -64,6 +64,8 @@ services:
       # The expiry sweep SHIPS DRY. Read DEPLOY.md before flipping this.
       CLEANUP_DRY_RUN: ${CLEANUP_DRY_RUN:-true}
       CLEANUP_INTERVAL_HOURS: ${CLEANUP_INTERVAL_HOURS:-24}
+      # Hourly re-check of buffered join requests (0 disables).
+      JOIN_SCAN_INTERVAL_MINUTES: ${JOIN_SCAN_INTERVAL_MINUTES:-60}
       # Deliberately low for the first live sweeps: a larger expired set aborts and touches
       # nobody. Raise it only after a few real sweeps have behaved.
       CLEANUP_MAX_DELETIONS: ${CLEANUP_MAX_DELETIONS:-3}

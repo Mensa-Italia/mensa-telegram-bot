@@ -707,3 +707,64 @@ func TestPendingJoinRequests(t *testing.T) {
 		t.Fatalf("expected 0 after DeleteForUser, got %d", len(reqs))
 	}
 }
+
+func TestPendingJoinRequestRemindableSelection(t *testing.T) {
+	clearAll(t)
+	repo := NewPendingJoinRequestRepository()
+	now := time.Now()
+	stamp := now.Add(-time.Hour)
+	insert := func(user int64, age time.Duration, reminded *time.Time) {
+		t.Helper()
+		row := PendingJoinRequest{UserID: user, GroupID: -100, CreatedAt: now.Add(-age), RemindedAt: reminded}
+		if err := Get().Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(1, 2*time.Hour, nil)     // too young
+	insert(2, 30*time.Hour, nil)    // due
+	insert(3, 6*24*time.Hour, nil)  // due, near the upper bound
+	insert(4, 8*24*time.Hour, nil)  // too old
+	insert(5, 30*time.Hour, &stamp) // already reminded
+
+	got, err := repo.ListRemindable(now, 24*time.Hour, 7*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].UserID != 3 || got[1].UserID != 2 {
+		t.Fatalf("want users [3 2] oldest first, got %+v", got)
+	}
+
+	all, err := repo.ListAll()
+	if err != nil || len(all) != 5 {
+		t.Fatalf("ListAll: %d rows, %v", len(all), err)
+	}
+}
+
+func TestPendingJoinRequestMarkRemindedKeepsRowsAndFirstStamp(t *testing.T) {
+	clearAll(t)
+	repo := NewPendingJoinRequestRepository()
+	first := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	for _, g := range []int64{-1, -2} {
+		if err := repo.Add(7, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Get().Model(&PendingJoinRequest{}).Where("group_id = ?", -1).Update("reminded_at", first).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkReminded(7, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := repo.GetForUser(7)
+	if len(rows) != 2 {
+		t.Fatalf("rows must be kept, got %d", len(rows))
+	}
+	for _, r := range rows {
+		if r.RemindedAt == nil {
+			t.Fatalf("group %d not stamped", r.GroupID)
+		}
+		if r.GroupID == -1 && !r.RemindedAt.Truncate(time.Second).Equal(first) {
+			t.Fatalf("an existing stamp must not be overwritten: %v", r.RemindedAt)
+		}
+	}
+}

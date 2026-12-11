@@ -234,7 +234,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"id": chatID, "type": "supergroup", "title": title, "accent_color_id": 0, "max_reaction_count": 0}
 	case "getChatAdministrators":
 		result = []any{}
-	case "banChatMember", "unbanChatMember", "promoteChatMember", "deleteMessage", "answerCallbackQuery":
+	case "banChatMember", "unbanChatMember", "promoteChatMember", "approveChatJoinRequest", "deleteMessage", "answerCallbackQuery":
 		result = true
 	default:
 		_ = json.NewEncoder(w).Encode(map[string]any{

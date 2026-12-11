@@ -133,6 +133,11 @@ func main() {
 	// The member's profile is already deleted; this only finishes kicking them.
 	go membership.StartPendingRemovals(ctx)
 
+	// Re-checks the join requests buffered for unregistered users: approves those who have
+	// registered since, DMs a one-time reminder to those who have not. Disabled with
+	// JOIN_SCAN_INTERVAL_MINUTES=0.
+	go handlers.StartJoinScan(ctx)
+
 	// One-shot repair for members left at groups_synced_at = NULL by a group row that could
 	// not be probed (see handlers.BackfillUnsyncedMembers). Opt-in, because it is a backlog
 	// drain after a fix and not a routine startup task — and because it makes one Telegram
@@ -228,6 +233,8 @@ func registerHandlers(b *bot.Bot) {
 	b.RegisterHandler(bot.HandlerTypeMessageText, "manual_add", bot.MatchTypeCommand, handlers.ManualAddCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "sweep_preview", bot.MatchTypeCommand, handlers.SweepPreviewCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "pending", bot.MatchTypeCommand, handlers.PendingCommandHandler)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "joinrequests", bot.MatchTypeCommand, handlers.JoinRequestsCommandHandler)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "joinscan", bot.MatchTypeCommand, handlers.JoinScanCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "groups", bot.MatchTypeCommand, handlers.GroupsCommandHandler)
 	b.RegisterHandler(bot.HandlerTypeMessageText, "enumerate", bot.MatchTypeCommand, handlers.EnumerateCommandHandler)
 
