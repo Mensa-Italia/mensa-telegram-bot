@@ -1,0 +1,11 @@
+{{template "head" "Dashboard"}}
+<header class="bar">
+  <strong>Mensa bot admin</strong>
+  <span class="live" id="live" title="Refreshes every 15 seconds">live</span>
+  <form method="post" action="/admin/logout"><button class="link" type="submit">Sign out</button></form>
+</header>
+<main id="stats" data-src="/admin/stats">
+{{template "stats" .}}
+</main>
+<script src="/admin/static/panel.js"></script>
+{{template "foot"}}

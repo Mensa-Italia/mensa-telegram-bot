@@ -1,0 +1,75 @@
+# The admin panel's OWN Swarm stack. Deploy it in Portainer as a separate stack (e.g.
+# "mensa-admin"), next to the bot's. The bot's docker-stack.yml is not touched:
+# deploying, updating, breaking or removing this stack cannot restart or change the bot.
+#
+# It reaches the bot's Postgres through the bot stack's overlay network, joined as an
+# external network (Swarm services may join an overlay network from another stack). Read
+# README.md first: it needs a Postgres role and one secret created once by hand.
+version: "3.8"
+
+services:
+  admin-panel:
+    # A release, never :latest (same reasoning as the bot's stack).
+    image: ghcr.io/mensa-italia/mensa-telegram-bot-admin:${ADMIN_VERSION:?set ADMIN_VERSION to the release to run, e.g. 0.3.0}
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      # Its own role, NOT the bot's owner role: Postgres itself stops it from writing the
+      # bot's tables or reading personal data (db/role.sql).
+      DB_USER: mensa_admin
+      DB_NAME: mensa
+      DB_SSLMODE: disable
+      DB_PASSWORD_FILE: /run/secrets/mensa_admin_db_password
+
+      # The bot's token, used ONLY for sendMessage (sign-in links). The panel never polls,
+      # so it does not compete with the bot for updates.
+      BOT_TOKEN_FILE: /run/secrets/mensa_bot_token
+      # Same value as in the bot's stack: the only source of truth for who is an admin.
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:?set ADMIN_TELEGRAM_IDS, the same list as the bot}
+      PUBLIC_URL: ${PUBLIC_URL:-https://telegrambot.svc.mensa.it/admin}
+      HTTP_ADDR: ":8081"
+
+    secrets:
+      - mensa_admin_db_password
+      - mensa_bot_token
+
+    networks:
+      - mensa-internal
+      - traefik-mensa
+
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        failure_action: rollback
+      resources:
+        limits:
+          memory: 128M
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=traefik-mensa"
+        # Only /admin. Traefik prefers the longer rule, so this wins over the bot's
+        # Host-only router for /admin and nothing else; every other path still goes to the
+        # bot exactly as before. Remove this stack and /admin simply falls back to the bot (404).
+        - "traefik.http.routers.mensa-admin.rule=Host(`telegrambot.svc.mensa.it`) && PathPrefix(`/admin`)"
+        - "traefik.http.routers.mensa-admin.entrypoints=websecure"
+        - "traefik.http.routers.mensa-admin.tls.certresolver=secure"
+        - "traefik.http.routers.mensa-admin.service=mensa-admin-svc"
+        - "traefik.http.services.mensa-admin-svc.loadbalancer.server.port=8081"
+
+networks:
+  mensa-internal:
+    external: true
+    # The bot stack's network: "<bot stack name>_mensa-internal".
+    name: ${BOT_STACK_NETWORK:-mensa_mensa-internal}
+  traefik-mensa:
+    external: true
+
+secrets:
+  mensa_admin_db_password:
+    external: true
+  mensa_bot_token:
+    external: true

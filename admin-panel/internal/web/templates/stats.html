@@ -1,0 +1,47 @@
+{{define "stats"}}
+<section class="tiles">
+  <div class="tile"><span class="label">Active members</span><span class="value">{{.Members}}</span>
+    <span class="sub">{{.Italian}} Italian · {{.International}} international</span></div>
+  <div class="tile"><span class="label">Groups</span><span class="value">{{.ActiveGroups}}</span>
+    <span class="sub">{{if .LeftGroups}}{{.LeftGroups}} left by the bot{{else}}bot present in all{{end}}</span></div>
+  <div class="tile{{if .PendingJoins}} warn{{end}}"><span class="label">Waiting join requests</span><span class="value">{{.PendingJoins}}</span>
+    <span class="sub">{{.PendingUsers}} people · {{.PendingRemind}} reminded{{with .OldestPending}} · oldest {{ago $.CollectedAt .}} ago{{end}}</span></div>
+  <div class="tile{{if .RemovalsFailed}} bad{{end}}"><span class="label">Owed removals</span><span class="value">{{.Removals}}</span>
+    <span class="sub">{{.RemovalsFailed}} failing at least once</span></div>
+</section>
+
+<section class="cols">
+  <div class="card">
+    <h2>Members</h2>
+    <dl>
+      <dt>Groups never probed</dt><dd class="{{if .Unsynced}}warn{{end}}">{{.Unsynced}}</dd>
+      <dt>In no known group</dt><dd>{{.InNoGroup}}</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Language</h2>
+    <ul class="bars">
+      {{range .Languages}}
+      <li><span class="k">{{.Language}}</span><progress max="100" value="{{printf "%.1f" .Percent}}"></progress><span class="n">{{.N}} · {{pct .Percent}}</span></li>
+      {{else}}<li class="muted">No members yet.</li>{{end}}
+    </ul>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Groups</h2>
+  <table>
+    <thead><tr><th>Group</th><th>Bot</th><th class="num">Members</th></tr></thead>
+    <tbody>
+    {{range .Groups}}
+      <tr class="{{if eq .Status "left"}}muted{{end}}">
+        <td>{{if .Title}}{{.Title}}{{else}}<code>{{.GroupID}}</code>{{end}}</td>
+        <td>{{if .Status}}{{.Status}}{{else}}unknown{{end}}</td>
+        <td class="num">{{.Members}}</td>
+      </tr>
+    {{else}}<tr><td colspan="3" class="muted">No groups yet.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<p class="foot muted">Updated {{.CollectedAt.Format "15:04:05"}}</p>
+{{end}}
