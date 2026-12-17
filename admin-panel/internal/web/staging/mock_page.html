@@ -1,0 +1,85 @@
+{{define "staging-nav"}}<a href="/admin/mock" class="{{if eq . "mock"}}on{{end}}">Mock Mensa</a> <span class="pill bad" title="This panel belongs to the staging bot">STAGING</span>{{end}}
+
+{{define "mock-mode"}}<form method="post" action="/admin/mock/mode"><input type="hidden" name="mode" value="{{.Mode}}"><button type="submit" {{if .Current}}class="secondary" disabled{{end}}>{{.Mode}}</button></form>{{end}}
+
+{{define "mock.html"}}{{template "head" "Mock Mensa"}}
+{{template "nav" "mock"}}
+<main>
+  <h1>Mock Mensa API</h1>
+  <p class="muted">The fake Mensa membership API the <strong>staging</strong> bot checks members against. Changes apply at once, and are lost when the mock restarts (it goes back to <code>MOCK_MEMBERS</code>).</p>
+  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+
+  <div class="cols">
+    <section class="card">
+      <h2>Mensa app answer</h2>
+      <p class="muted">What the fake app does when the bot asks it to confirm a registration. Current: <span class="pill">{{.State.Mode}}</span>{{with .State.CallbackDelay}} after {{.}}{{end}}</p>
+      <div class="actions">
+        {{template "mock-mode" (modeButton "auto" .State.Mode)}}
+        {{template "mock-mode" (modeButton "reject" .State.Mode)}}
+        {{template "mock-mode" (modeButton "manual" .State.Mode)}}
+      </div>
+      <p class="muted">auto approves, reject refuses, manual waits for you below.</p>
+    </section>
+
+    <section class="card">
+      <h2>Unknown members</h2>
+      <p class="muted">{{if .State.AcceptAny}}Any email and number is accepted as an <strong>active</strong> member.{{else}}Only the members below exist: anything else is "not a member".{{end}}</p>
+      <form method="post" action="/admin/mock/accept-any">
+        <input type="hidden" name="on" value="{{if .State.AcceptAny}}false{{else}}true{{end}}">
+        <button type="submit">{{if .State.AcceptAny}}Accept only the list{{else}}Accept anyone{{end}}</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Pending verifications</h2>
+    <table>
+      <thead><tr><th>Email</th><th class="num">Number</th><th>Waiting</th><th></th></tr></thead>
+      <tbody>
+      {{range .State.Pending}}
+        <tr>
+          <td>{{.Email}}</td><td class="num">{{.MemberNumber}}</td><td>{{ago $.Now .CreatedAt}}</td>
+          <td class="actions">
+            <form method="post" action="/admin/mock/pending/{{.Token}}/approve"><button type="submit">Approve</button></form>
+            <form method="post" action="/admin/mock/pending/{{.Token}}/reject"><button type="submit" class="secondary">Reject</button></form>
+          </td>
+        </tr>
+      {{else}}<tr><td colspan="4" class="muted">None. In manual mode, a registration waits here for your answer.</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Members</h2>
+    <p class="muted">Expiring a member is what the bot sees when a membership lapses: the next cleanup sweep (hourly on staging) removes them from the groups. Removing a member makes the API stop knowing their number.</p>
+    <table>
+      <thead><tr><th>Email</th><th class="num">Number</th><th>Name</th><th>Membership</th><th></th></tr></thead>
+      <tbody>
+      {{range .State.Members}}
+        <tr>
+          <td>{{.Email}}</td><td class="num">{{.MemberNumber}}</td><td>{{.Name}}</td>
+          <td>{{if .Active}}<span class="pill">active</span>{{else}}<span class="pill bad">expired</span>{{end}}</td>
+          <td class="actions">
+            {{if .Active}}
+            <form method="post" action="/admin/mock/members/{{.MemberNumber}}/expired"><button type="submit">Expire</button></form>
+            {{else}}
+            <form method="post" action="/admin/mock/members/{{.MemberNumber}}/active"><button type="submit">Reactivate</button></form>
+            {{end}}
+            <form method="post" action="/admin/mock/members/{{.MemberNumber}}/remove"><button type="submit" class="secondary">Remove</button></form>
+          </td>
+        </tr>
+      {{else}}<tr><td colspan="5" class="muted">No members.</td></tr>{{end}}
+      </tbody>
+    </table>
+
+    <h3>Add or replace a member</h3>
+    <form method="post" action="/admin/mock/members" class="actions">
+      <input name="email" type="email" placeholder="email" required aria-label="Email">
+      <input name="number" inputmode="numeric" placeholder="membership number" required aria-label="Membership number">
+      <input name="name" placeholder="name" aria-label="Name">
+      <label><input type="checkbox" name="active" value="true" checked> active</label>
+      <button type="submit">Save</button>
+    </form>
+  </section>
+</main>
+{{template "foot"}}{{end}}

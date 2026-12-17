@@ -122,6 +122,26 @@ jobs:
       - name: Test
         working-directory: ${{ matrix.module }}
         run: go test ./...
+      # The staging-only Mock Mensa page (files tagged `staging`) is built and tested here too,
+      # so it cannot rot; and the production binary is checked to contain none of it.
+      - name: Staging build and tests
+        if: matrix.module == 'admin-panel'
+        working-directory: admin-panel
+        run: |
+          go vet -tags staging ./...
+          go test -tags staging ./...
+      - name: Production binary has no staging code
+        if: matrix.module == 'admin-panel'
+        working-directory: admin-panel
+        run: |
+          # Built exactly as the production Dockerfile does (no tags).
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /tmp/admin-panel .
+          for marker in /admin/mock /_control/ MOCK_API_URL mockapi "Mock Mensa"; do
+            if grep -aqF -- "$marker" /tmp/admin-panel; then
+              echo "::error::production admin-panel binary contains staging code: $marker"; exit 1
+            fi
+          done
+          echo "production binary: no staging code"
 
   # The admin panel's tests run against testdata/bot_schema.sql, a dump of the bot's REAL
   # schema. This fails when the bot's models change and the dump was not regenerated, so a

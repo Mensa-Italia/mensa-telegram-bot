@@ -117,6 +117,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /admin/broadcasts/{id}", s.requireAdmin(s.broadcastDetail))
 	mux.Handle("GET /admin/broadcasts/{id}/progress", s.requireAdmin(s.broadcastFragment))
 	mux.Handle("POST /admin/broadcasts/{id}/cancel", s.requireAdmin(s.broadcastCancel))
+	// Staging builds only (-tags staging): the Mock Mensa page. A no-op in production.
+	s.registerStaging(mux)
 
 	// Rejects cross-site POSTs (Sec-Fetch-Site / Origin), on top of SameSite=Strict.
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
