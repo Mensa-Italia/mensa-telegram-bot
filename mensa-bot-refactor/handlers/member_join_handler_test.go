@@ -158,3 +158,18 @@ func TestJoinGateModeDefaultsToReport(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinGateAppliesToChannels(t *testing.T) {
+	setupJoinGate(t, "enforce")
+
+	u := joinUpdate(joinUser, joinUser)
+	u.ChatMember.Chat.Type = models.ChatTypeChannel
+	if !MatchChatMember(u) {
+		t.Fatal("a channel must match the join gate")
+	}
+	ChatMemberHandler(context.Background(), nil, u)
+
+	if !fakeTG.Kicked(joinGroup, joinUser) {
+		t.Fatal("an unregistered subscriber must be removed from the channel")
+	}
+}

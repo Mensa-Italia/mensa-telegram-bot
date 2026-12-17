@@ -31,8 +31,7 @@ func MatchMyChatMember(update *models.Update) bool {
 	if update == nil || update.MyChatMember == nil {
 		return false
 	}
-	chatType := update.MyChatMember.Chat.Type
-	return chatType == models.ChatTypeGroup || chatType == models.ChatTypeSupergroup
+	return isGatedChat(update.MyChatMember.Chat.Type)
 }
 
 // MatchChatMigration is the match predicate for ChatMigrationHandler.
@@ -211,7 +210,10 @@ func MyChatMemberHandler(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 
-	if joined {
+	if joined && mcm.Chat.Type == models.ChatTypeChannel {
+		// No greeting: in a channel it would be a post every subscriber sees.
+		logger.Info("Bot joined channel", map[string]interface{}{"group_id": groupID})
+	} else if joined {
 		// Greet the group in the language of whoever added the bot.
 		userRepo := database.NewUserRepository()
 		lang := userRepo.GetLanguage(mcm.From.ID)

@@ -288,3 +288,26 @@ func TestGroupsCommandShowsBotRights(t *testing.T) {
 		t.Fatalf("want one getChatMember per admin group, got %d", n)
 	}
 }
+
+// Channels are managed like groups, but the bot must never post in one: a greeting there
+// would reach every subscriber.
+func TestBotJoiningChannelIsRecordedWithoutPosting(t *testing.T) {
+	setupGroupTests(t)
+
+	u := botStatusUpdate(grpC, "Mensa News", 1, models.ChatMemberTypeLeft, models.ChatMemberTypeAdministrator)
+	u.MyChatMember.Chat.Type = models.ChatTypeChannel
+	u.MyChatMember.NewChatMember.Administrator = &models.ChatMemberAdministrator{CanInviteUsers: true, CanRestrictMembers: true}
+	if !MatchMyChatMember(u) {
+		t.Fatal("a channel must match MyChatMemberHandler")
+	}
+	MyChatMemberHandler(context.Background(), nil, u)
+
+	if g := storedGroup(t, grpC); g.Status != database.GroupStatusAdmin || g.Title != "Mensa News" {
+		t.Fatalf("got %+v", g)
+	}
+	for _, c := range fakeTG.Calls("sendMessage") {
+		if c.ChatID == grpC {
+			t.Fatalf("the bot posted in the channel: %+v", c)
+		}
+	}
+}

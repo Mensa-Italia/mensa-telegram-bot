@@ -51,8 +51,7 @@ func MatchChatMember(update *models.Update) bool {
 	if update == nil || update.ChatMember == nil {
 		return false
 	}
-	t := update.ChatMember.Chat.Type
-	return t == models.ChatTypeGroup || t == models.ChatTypeSupergroup
+	return isGatedChat(update.ChatMember.Chat.Type)
 }
 
 // joinedUser returns who entered the chat, or nil if the update is not someone entering it
