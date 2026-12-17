@@ -77,9 +77,11 @@ jobs:
         with:
           context: ./mock-mensa-api
           push: true
+          # Same package as the bot, which is already public; the mock- prefix keeps its tags
+          # apart from the bot's.
           tags: |
-            ghcr.io/${{ env.IMAGE_NAME }}-mock:sha-${{ github.sha }}
-            ghcr.io/${{ env.IMAGE_NAME }}-mock:staging
+            ghcr.io/${{ env.IMAGE_NAME }}:mock-sha-${{ github.sha }}
+            ghcr.io/${{ env.IMAGE_NAME }}:mock-staging
           cache-from: type=gha,scope=mock
           cache-to: type=gha,mode=max,scope=mock
           provenance: false

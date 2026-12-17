@@ -78,7 +78,8 @@ services:
           memory: 256M
 
   mock-mensa-api:
-    image: ghcr.io/mensa-italia/mensa-telegram-bot-mock:${STAGING_MOCK_TAG:-staging}
+    # The bot's own package, mock- tags. Pin STAGING_MOCK_TAG to mock-sha-<commit> if needed.
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_MOCK_TAG:-mock-staging}
     environment:
       LISTEN_ADDR: ":8081"
       # auto | reject | manual. Change it in the stack Env and update the stack.

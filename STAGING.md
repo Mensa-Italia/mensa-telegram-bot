@@ -17,7 +17,8 @@ gh workflow run staging.yml --ref <branch>
 
 or Actions → "Deploy staging" → Run workflow. It runs the tests, publishes
 `ghcr.io/mensa-italia/mensa-telegram-bot:sha-<commit>` and calls the Portainer webhook of
-the staging bot service with `?tag=sha-<commit>`. Only one branch is live at a time: the
+the staging bot service with `?tag=sha-<commit>`. The mock goes to the same package as
+`mock-sha-<commit>` and `mock-staging`. Only one branch is live at a time: the
 last one deployed.
 
 **Updating the stack itself** (Env changes, the stack file) redeploys the bot with
@@ -52,11 +53,11 @@ not the last branch deployed. Run the workflow again afterwards.
 2. Merge this file and `.github/workflows/staging.yml` to main (GitHub only runs a manual
    workflow that exists on the default branch), then run the workflow once. With no webhook
    secret yet it only publishes the images.
-3. Make the new GHCR package `mensa-telegram-bot-mock` public, like the others.
-4. Create the secrets on the Swarm, with `printf`, never `echo`:
-   `mensa_staging_bot_token`, `mensa_staging_db_password`.
-5. Create the stack `mensa-staging` in Portainer from git (`main`, `docker-stack.staging.yml`)
+3. Create the secrets `mensa_staging_bot_token` and `mensa_staging_db_password`: in
+   Portainer (Secrets → Add secret, the value in plain text with "Encode secret" ON), or on a
+   Swarm manager with `printf '%s' '<value>' | docker secret create <name> -` (never `echo`).
+4. Create the stack `mensa-staging` in Portainer from git (`main`, `docker-stack.staging.yml`)
    with no automatic updates, and the Env above (`STAGING_BOT_TAG` = the tag from step 2).
-6. Create a webhook on the service `mensa-staging_mensa-bot`, with no registry (images are
+5. Create a webhook on the service `mensa-staging_mensa-bot`, with no registry (images are
    public, and a pull with expired credentials is what made production run stale images),
    and save its URL as the repository secret `PORTAINER_STAGING_WEBHOOK`.
