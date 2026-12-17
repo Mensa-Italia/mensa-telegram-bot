@@ -17,7 +17,7 @@ services:
   mensa-bot:
     # The webhook rewrites this tag on every deploy. A sha tag has no stale twin on the node,
     # so a failed pull fails loudly instead of quietly running an old build (see DEPLOY.md).
-    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_BOT_TAG:?set STAGING_BOT_TAG, e.g. sha-<commit>}
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_BOT_TAG:?set STAGING_BOT_TAG to the image tag to run}
 
     environment:
       DB_HOST: postgres
