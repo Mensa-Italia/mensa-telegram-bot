@@ -1,0 +1,152 @@
+# STAGING stack: a second, throwaway bot for trying a branch on real Telegram before it
+# reaches production. Deploy it in Portainer as its own stack, "mensa-staging". It shares
+# NOTHING stateful with production: its own bot token, its own Postgres and volume, its own
+# networks. Only the MTProto app hash secret is shared, and that identifies the application,
+# not a bot or a user.
+#
+# Membership is checked against mock-mensa-api, never the real Mensa API: test accounts
+# register with the fake members in MOCK_MEMBERS, and the mock plays the Mensa app's
+# approval callback over the stack's internal network, so nothing here needs a public URL.
+#
+# Deploying a branch: run the "Deploy staging" workflow on it (Actions tab, or
+# `gh workflow run staging.yml --ref <branch>`). It publishes sha-<commit> images and calls
+# the Portainer service webhook with ?tag=sha-<commit>. Read STAGING.md.
+version: "3.8"
+
+services:
+  mensa-bot:
+    # The webhook rewrites this tag on every deploy. A sha tag has no stale twin on the node,
+    # so a failed pull fails loudly instead of quietly running an old build (see DEPLOY.md).
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_BOT_TAG:?set STAGING_BOT_TAG, e.g. sha-<commit>}
+
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: mensa
+      DB_NAME: mensa
+      DB_SSLMODE: disable
+      DB_PASSWORD_FILE: /run/secrets/mensa_staging_db_password
+
+      BOT_TOKEN_FILE: /run/secrets/mensa_staging_bot_token
+      # The mock ignores it; set only so nothing reads an empty bearer token.
+      API_BEARER_TOKEN: staging
+
+      TG_API_ID: ${TG_API_ID:?set TG_API_ID, the same as production}
+      TG_API_HASH_FILE: /run/secrets/mensa_tg_api_hash
+
+      API_ENDPOINT: http://mock-mensa-api:8081/v1
+      # Reached FROM THE MOCK, so it is this stack's service name.
+      CALLME_BASE_URL: http://mensa-bot:8080/callme_api
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:-}
+
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      TOLGEE_CACHE_PATH: /tmp/tolgee-cache.json
+
+      # Staging only administers test chats, so the destructive paths run for real by
+      # default: that is what they are here to be tested on.
+      JOIN_GATE_MODE: ${JOIN_GATE_MODE:-enforce}
+      CLEANUP_DRY_RUN: ${CLEANUP_DRY_RUN:-false}
+      CLEANUP_INTERVAL_HOURS: ${CLEANUP_INTERVAL_HOURS:-1}
+      CLEANUP_MAX_DELETIONS: ${CLEANUP_MAX_DELETIONS:-10}
+      JOIN_SCAN_INTERVAL_MINUTES: ${JOIN_SCAN_INTERVAL_MINUTES:-10}
+      PENDING_REMOVAL_INTERVAL_MINUTES: ${PENDING_REMOVAL_INTERVAL_MINUTES:-10}
+
+    secrets:
+      - mensa_staging_db_password
+      - mensa_staging_bot_token
+      - mensa_tg_api_hash
+
+    networks:
+      - internal
+      - egress
+
+    deploy:
+      # ONE, for the same reasons as production: one getUpdates poller per token, drafts in
+      # memory, an in-process sweep. stop-first so a deploy never runs two pollers.
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      update_config:
+        order: stop-first
+        failure_action: rollback
+      rollback_config:
+        order: stop-first
+      resources:
+        limits:
+          memory: 256M
+
+  mock-mensa-api:
+    # The bot's own package, mock- tags. Pin STAGING_MOCK_TAG to mock-sha-<commit> if needed.
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_MOCK_TAG:-mock-staging}
+    environment:
+      LISTEN_ADDR: ":8081"
+      # auto | reject | manual. Change it in the stack Env and update the stack.
+      MOCK_APPROVE_MODE: ${MOCK_APPROVE_MODE:-auto}
+      MOCK_CALLBACK_DELAY: ${MOCK_CALLBACK_DELAY:-2s}
+      # email:member_number:name:active|expired, comma-separated.
+      MOCK_MEMBERS: ${MOCK_MEMBERS:-mario.rossi@mensa.it:12345:Mario Rossi:active,anna.bianchi@mensa.it:67890:Anna Bianchi:expired}
+      MOCK_ACCEPT_ANY: ${MOCK_ACCEPT_ANY:-false}
+    networks:
+      - internal
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 64M
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mensa
+      POSTGRES_USER: mensa
+      POSTGRES_PASSWORD_FILE: /run/secrets/mensa_staging_db_password
+    secrets:
+      - mensa_staging_db_password
+    volumes:
+      - staging-pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mensa -d mensa"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+      placement:
+        # A Swarm volume is local to its node: pin it, as in production.
+        constraints:
+          - node.hostname == ${MENSA_DB_NODE:?set MENSA_DB_NODE}
+      resources:
+        limits:
+          memory: 256M
+
+networks:
+  # Postgres and the mock live here only: no gateway, no egress, nothing outside the stack.
+  internal:
+    driver: overlay
+    internal: true
+  # The bot's way out (Telegram, Tolgee). Not internal, and nothing is published on it.
+  egress:
+    driver: overlay
+
+volumes:
+  staging-pgdata:
+
+secrets:
+  # Created once by hand, see STAGING.md. Use printf, not echo: no trailing newline.
+  mensa_staging_db_password:
+    external: true
+  mensa_staging_bot_token:
+    external: true
+  # Shared with production on purpose: it identifies the app, and MTProto sessions are keyed
+  # by bot token in each stack's own database.
+  mensa_tg_api_hash:
+    external: true
