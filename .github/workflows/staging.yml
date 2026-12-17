@@ -1,0 +1,106 @@
+# Deploy any branch to the STAGING bot (docker-stack.staging.yml, Portainer stack
+# "mensa-staging"). Manual only: run it from the Actions tab, or
+#
+#   gh workflow run staging.yml --ref <branch>
+#
+# It never touches production: the images it pushes carry only sha-<commit> and staging
+# tags, never latest or a version, and the webhook it calls belongs to the staging bot
+# service alone.
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: "Skip the test suite (only to try a branch whose tests are known to fail)"
+        type: boolean
+        default: false
+
+env:
+  GO_VERSION: "1.26"
+  # Lowercase: image names may not contain capitals, and the org is Mensa-Italia.
+  IMAGE_NAME: mensa-italia/mensa-telegram-bot
+
+# One staging bot, so one deploy at a time; a newer run replaces a queued one.
+concurrency:
+  group: staging
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Staging tests
+    if: ${{ !inputs.skip_tests }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: mensa-bot-refactor/go.sum
+      - name: Test
+        working-directory: mensa-bot-refactor
+        run: go test -race -timeout 15m ./...
+
+  deploy:
+    name: Publish and deploy to staging
+    needs: [test]
+    # Runs when the tests passed or were skipped on purpose, never when they failed.
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the bot
+        uses: docker/build-push-action@v6
+        with:
+          context: ./mensa-bot-refactor
+          push: true
+          tags: ghcr.io/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+          cache-from: type=gha
+          # Swarm cannot resolve buildx attestations (see ci.yml).
+          provenance: false
+          sbom: false
+
+      - name: Build and push the mock Mensa API
+        uses: docker/build-push-action@v6
+        with:
+          context: ./mock-mensa-api
+          push: true
+          tags: |
+            ghcr.io/${{ env.IMAGE_NAME }}-mock:sha-${{ github.sha }}
+            ghcr.io/${{ env.IMAGE_NAME }}-mock:staging
+          cache-from: type=gha,scope=mock
+          cache-to: type=gha,mode=max,scope=mock
+          provenance: false
+          sbom: false
+
+      - name: Redeploy the staging bot
+        env:
+          WEBHOOK: ${{ secrets.PORTAINER_STAGING_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            # Expected once: the very first run publishes the images the stack is created from.
+            echo "::warning::PORTAINER_STAGING_WEBHOOK is not set: images published, nothing deployed (see STAGING.md)"
+            exit 0
+          fi
+          # The service webhook re-pulls and swaps only the image tag of the staging bot.
+          curl -fsS -X POST "${WEBHOOK}?tag=sha-${GITHUB_SHA}"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Staging deploy"
+            echo "Branch \`${GITHUB_REF_NAME}\` at \`${GITHUB_SHA::7}\`"
+            echo "Image \`ghcr.io/${IMAGE_NAME}:sha-${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
