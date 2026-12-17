@@ -92,6 +92,12 @@ func main() {
 	mux.HandleFunc("POST /_control/approve/{token}", s.handleManual(true))
 	mux.HandleFunc("POST /_control/reject/{token}", s.handleManual(false))
 	mux.HandleFunc("POST /_control/members", s.handleSetMembers)
+	// Per-member edits, so a test can expire ONE member without restating the whole list.
+	mux.HandleFunc("POST /_control/members/add", s.handleAddMember)
+	mux.HandleFunc("POST /_control/members/{number}/active", s.handleSetActive(true))
+	mux.HandleFunc("POST /_control/members/{number}/expired", s.handleSetActive(false))
+	mux.HandleFunc("DELETE /_control/members/{number}", s.handleRemoveMember)
+	mux.HandleFunc("POST /_control/accept-any/{onoff}", s.handleAcceptAny)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprintln(w, "ok")
@@ -280,6 +286,90 @@ func (s *server) handleSetMembers(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	log.Printf("CONTROL  members replaced (%d)", len(in))
 	writeJSON(w, http.StatusOK, map[string]any{"members": in})
+}
+
+// handleAddMember adds one member, or replaces the one with the same membership number.
+func (s *server) handleAddMember(w http.ResponseWriter, r *http.Request) {
+	var m Member
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil || m.MemberNumber <= 0 || strings.TrimSpace(m.Email) == "" {
+		http.Error(w, "expected a JSON member with an email and a positive member_number", http.StatusBadRequest)
+		return
+	}
+	m.Email = strings.TrimSpace(m.Email)
+	s.mu.Lock()
+	replaced := false
+	for i := range s.members {
+		if s.members[i].MemberNumber == m.MemberNumber {
+			s.members[i], replaced = m, true
+		}
+	}
+	if !replaced {
+		s.members = append(s.members, m)
+	}
+	s.mu.Unlock()
+	log.Printf("CONTROL  member %d added (%s, active=%v, replaced=%v)", m.MemberNumber, m.Email, m.Active, replaced)
+	writeJSON(w, http.StatusOK, m)
+}
+
+// handleSetActive flips one member's membership: what /v1/valid, and so the bot's expiry
+// sweep, will see from now on.
+func (s *server) handleSetActive(active bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		n, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+		if err != nil {
+			http.Error(w, "bad member number", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i := range s.members {
+			if s.members[i].MemberNumber == n {
+				s.members[i].Active = active
+				log.Printf("CONTROL  member %d active=%v", n, active)
+				writeJSON(w, http.StatusOK, s.members[i])
+				return
+			}
+		}
+		http.Error(w, "no member with that number", http.StatusNotFound)
+	}
+}
+
+// handleRemoveMember deletes one member: from now on /v1/valid answers 404 for them, as the
+// real API does for a number it does not know.
+func (s *server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad member number", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.members {
+		if s.members[i].MemberNumber == n {
+			s.members = append(s.members[:i], s.members[i+1:]...)
+			log.Printf("CONTROL  member %d removed", n)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	http.Error(w, "no member with that number", http.StatusNotFound)
+}
+
+func (s *server) handleAcceptAny(w http.ResponseWriter, r *http.Request) {
+	var on bool
+	switch r.PathValue("onoff") {
+	case "on":
+		on = true
+	case "off":
+	default:
+		http.Error(w, "accept-any must be on | off", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	s.acceptAny = on
+	s.mu.Unlock()
+	log.Printf("CONTROL  accept_any=%v", on)
+	writeJSON(w, http.StatusOK, map[string]any{"accept_any": on})
 }
 
 // --- helpers ---

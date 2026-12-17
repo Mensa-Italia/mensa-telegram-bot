@@ -6,7 +6,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o /out/admin-panel .
+# Empty for production. The staging workflow passes BUILD_TAGS=staging, which compiles in the
+# Mock Mensa page (internal/web/staging_on.go); without the tag that code is not in the binary.
+ARG BUILD_TAGS=
+RUN CGO_ENABLED=0 GOOS=linux go build -tags "${BUILD_TAGS}" -trimpath -ldflags='-s -w' -o /out/admin-panel .
 
 FROM gcr.io/distroless/static-debian12:nonroot
 ENV HTTP_ADDR=:8081

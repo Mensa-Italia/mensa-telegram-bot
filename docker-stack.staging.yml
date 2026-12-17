@@ -9,15 +9,17 @@
 # approval callback over the stack's internal network, so nothing here needs a public URL.
 #
 # Deploying a branch: run the "Deploy staging" workflow on it (Actions tab, or
-# `gh workflow run staging.yml --ref <branch>`). It publishes sha-<commit> images and calls
-# the Portainer service webhook with ?tag=sha-<commit>. Read STAGING.md.
+# `gh workflow run staging.yml --ref <branch>`). It publishes images for the commit and calls
+# the stack's Portainer webhook with ?STAGING_SHA=<commit>, which redeploys every service
+# below on that commit. Read STAGING.md.
+#
+# Every image is pinned to STAGING_SHA. A sha tag has no stale twin on the node, so a failed
+# pull fails loudly instead of quietly running an old build (see DEPLOY.md).
 version: "3.8"
 
 services:
   mensa-bot:
-    # The webhook rewrites this tag on every deploy. A sha tag has no stale twin on the node,
-    # so a failed pull fails loudly instead of quietly running an old build (see DEPLOY.md).
-    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_BOT_TAG:?set STAGING_BOT_TAG, e.g. sha-<commit>}
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:sha-${STAGING_SHA:?set STAGING_SHA to the full commit to run}
 
     environment:
       DB_HOST: postgres
@@ -78,8 +80,8 @@ services:
           memory: 256M
 
   mock-mensa-api:
-    # The bot's own package, mock- tags. Pin STAGING_MOCK_TAG to mock-sha-<commit> if needed.
-    image: ghcr.io/mensa-italia/mensa-telegram-bot:${STAGING_MOCK_TAG:-mock-staging}
+    # The bot's own package (already public), mock- tags.
+    image: ghcr.io/mensa-italia/mensa-telegram-bot:mock-sha-${STAGING_SHA:?set STAGING_SHA}
     environment:
       LISTEN_ADDR: ":8081"
       # auto | reject | manual. Change it in the stack Env and update the stack.
@@ -94,6 +96,76 @@ services:
       replicas: 1
       restart_policy:
         condition: any
+      resources:
+        limits:
+          memory: 64M
+
+  # -------------------------------------------------------------------------------------
+  # The admin panel, STAGING BUILD: compiled with -tags staging, which adds the "Mock Mensa"
+  # page that drives mock-mensa-api (expire a member, answer a verification...). Production
+  # images are built without the tag and do not contain that page (see ci.yml), and this
+  # image refuses to start without STAGING=true.
+  # -------------------------------------------------------------------------------------
+  admin-panel:
+    image: ghcr.io/mensa-italia/mensa-telegram-bot-admin:staging-sha-${STAGING_SHA:?set STAGING_SHA}
+    environment:
+      STAGING: "true"
+      MOCK_API_URL: http://mock-mensa-api:8081
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: mensa_admin
+      DB_NAME: mensa
+      DB_SSLMODE: disable
+      DB_PASSWORD_FILE: /run/secrets/mensa_staging_admin_db_password
+      BOT_TOKEN_FILE: /run/secrets/mensa_staging_bot_token
+      ADMIN_TELEGRAM_IDS: ${ADMIN_TELEGRAM_IDS:?set ADMIN_TELEGRAM_IDS}
+      PUBLIC_URL: https://${STAGING_HOST:-telegrambot-staging.svc.mensa.it}/admin
+      HTTP_ADDR: ":8081"
+      LOG_RELAY_URL: http://log-relay:8082
+    secrets:
+      - mensa_staging_admin_db_password
+      - mensa_staging_bot_token
+    networks:
+      - internal
+      - traefik-mensa
+      - relay
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      resources:
+        limits:
+          memory: 128M
+      labels:
+        - "traefik.enable=true"
+        - "traefik.docker.network=traefik-mensa"
+        - "traefik.http.routers.mensa-staging-admin.rule=Host(`${STAGING_HOST:-telegrambot-staging.svc.mensa.it}`) && PathPrefix(`/admin`)"
+        - "traefik.http.routers.mensa-staging-admin.entrypoints=websecure"
+        - "traefik.http.routers.mensa-staging-admin.tls.certresolver=secure"
+        - "traefik.http.routers.mensa-staging-admin.service=mensa-staging-admin-svc"
+        - "traefik.http.services.mensa-staging-admin-svc.loadbalancer.server.port=8081"
+
+  # The staging bot's logs for the panel, as in production: fixed target, private network.
+  log-relay:
+    image: ghcr.io/mensa-italia/mensa-telegram-bot-admin:staging-sha-${STAGING_SHA:?set STAGING_SHA}
+    command: ["-logrelay"]
+    user: "0"
+    environment:
+      HTTP_ADDR: ":8082"
+      LOG_RELAY_SERVICE: mensa-staging_mensa-bot
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - relay
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      placement:
+        constraints:
+          - node.role == manager
       resources:
         limits:
           memory: 64M
@@ -136,6 +208,11 @@ networks:
   # The bot's way out (Telegram, Tolgee). Not internal, and nothing is published on it.
   egress:
     driver: overlay
+  relay:
+    driver: overlay
+    internal: true
+  traefik-mensa:
+    external: true
 
 volumes:
   staging-pgdata:
@@ -145,6 +222,9 @@ secrets:
   mensa_staging_db_password:
     external: true
   mensa_staging_bot_token:
+    external: true
+  # The panel's own Postgres role (admin-panel/db/role.sql), created once by hand.
+  mensa_staging_admin_db_password:
     external: true
   # Shared with production on purpose: it identifies the app, and MTProto sessions are keyed
   # by bot token in each stack's own database.
