@@ -110,6 +110,13 @@ in **dry-run** (`CLEANUP_DRY_RUN=true`) e ha dei circuit breaker
 (`CLEANUP_MAX_DELETIONS`, `CLEANUP_MAX_FRACTION`), così una configurazione sbagliata
 non può rimuovere in massa i soci.
 
+Lo stesso timer cancella anche i profili il cui **account Telegram è stato
+eliminato**, così quella email torna registrabile. Vede solo gli account ancora
+presenti in un gruppo che il bot riesce a leggere. Agisce anche in dry-run, perché
+un account eliminato non torna più; lo ferma solo il circuit breaker percentuale. Gli altri casi (per esempio un account perso ma non eliminato) si
+gestiscono dalla pagina *Members* del [pannello admin](admin-panel/README.md), da
+cui si possono cercare, rimuovere e aggiungere i soci.
+
 ## Comandi
 
 Pubblicati nel menu comandi di Telegram (per lingua) tramite `SetMyCommands`:
@@ -132,7 +139,7 @@ Chi non è admin non riceve alcuna risposta. Gli admin vengono inizializzati da
 | ---------------- | ------------------------------------------------------------------------ |
 | `/manual_add`    | Registra un socio internazionale senza indirizzo `@mensa.it`.            |
 | `/sweep_preview` | Esegue subito una pulizia in dry-run e riporta chi verrebbe rimosso.     |
-| `/pending`       | Elenca le rimozioni dai gruppi che `/elimina` non ha ancora completato.  |
+| `/pending`       | Elenca le rimozioni dai gruppi non ancora completate.  |
 | `/groups`        | Elenca tutti i gruppi, se il bot vi è admin e i rispettivi membri.       |
 | `/enumerate`     | Rilegge via MTProto i membri dei gruppi (o di uno: `/enumerate -100…`).  |
 

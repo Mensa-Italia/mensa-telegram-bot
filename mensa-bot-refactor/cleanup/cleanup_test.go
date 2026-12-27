@@ -124,7 +124,7 @@ func (m *mockAPI) arm(t *testing.T) {
 func clearDB(t *testing.T) {
 	t.Helper()
 	for _, table := range []string{
-		"groups_associations", "pending_join_requests", "user_preferences", "users", "groups",
+		"groups_associations", "pending_join_requests", "pending_removals", "user_preferences", "users", "groups",
 	} {
 		if err := database.Get().Exec("DELETE FROM " + table).Error; err != nil {
 			t.Fatalf("clear %s: %v", table, err)

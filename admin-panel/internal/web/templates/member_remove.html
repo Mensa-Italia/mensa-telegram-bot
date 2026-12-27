@@ -1,0 +1,22 @@
+{{template "head" "Remove member"}}
+{{template "nav" "members"}}
+<main>
+  <section class="card">
+    <h2>Remove {{.FirstName}} {{.LastName}}?</h2>
+    <dl>
+      <dt>E-mail</dt><dd>{{.Email}}</dd>
+      <dt>Member number</dt><dd>{{.MemberNumber}}</dd>
+      <dt>Telegram ID</dt><dd>{{.TelegramID}}</dd>
+      <dt>Groups</dt><dd>{{.Groups}}</dd>
+    </dl>
+    <p>The profile is deleted and cannot be restored, and the bot takes this account out of its groups. It is not a ban: they can register again.</p>
+    <form method="post" action="/admin/members/remove">
+      <input type="hidden" name="id" value="{{.TelegramID}}">
+      <div class="actions">
+        <a href="/admin/members">Cancel</a>
+        <button type="submit" class="danger">Remove member</button>
+      </div>
+    </form>
+  </section>
+</main>
+{{template "foot"}}

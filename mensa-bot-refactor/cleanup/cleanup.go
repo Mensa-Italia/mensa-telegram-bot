@@ -225,6 +225,14 @@ func scheduledSweep(ctx context.Context) {
 	if msg, ok := SweepAlert(report, err); ok {
 		alert.Admins(ctx, msg)
 	}
+
+	deleted, err := SweepDeletedAccounts(ctx)
+	if err != nil {
+		logger.Error("cleanup: deleted-account sweep did not complete", map[string]interface{}{"error": err.Error()})
+	}
+	if msg, ok := DeletedAlert(deleted, err); ok {
+		alert.Admins(ctx, msg)
+	}
 }
 
 // SweepAlert decides whether a finished sweep is worth an admin's attention, and words the

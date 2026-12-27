@@ -40,9 +40,9 @@ var draining atomic.Bool
 
 // DrainPendingRemovals retries every pending removal once.
 //
-// It ignores CLEANUP_DRY_RUN on purpose. That switch guards the expiry sweep, which removes
-// people who did not ask to leave. Every row here is a member who asked to be removed, and
-// /elimina itself has always acted immediately.
+// It ignores CLEANUP_DRY_RUN on purpose. That switch guards the automatic sweeps. Every row
+// here belongs to a profile that is already deleted: by the member (/elimina), by an admin
+// (the panel), or because the Telegram account no longer exists.
 func DrainPendingRemovals(ctx context.Context) DrainReport {
 	var report DrainReport
 	if !draining.CompareAndSwap(false, true) {
@@ -114,7 +114,7 @@ func DrainPendingRemovals(ctx context.Context) DrainReport {
 			row.Attempts = attempts
 			row.LastError = errText
 			report.GaveUpRows = append(report.GaveUpRows, row)
-			logger.Error("membership: GIVING UP on a pending removal after repeated failures. The member deleted their profile but is still in this group; an admin has to remove them by hand.", fields)
+			logger.Error("membership: GIVING UP on a pending removal after repeated failures. The profile is deleted but the account is still in this group; an admin has to remove them by hand.", fields)
 			continue
 		}
 		logger.Warn("membership: pending removal failed, will retry", fields)
@@ -177,7 +177,7 @@ func PendingAlert(r DrainReport) (string, bool) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "🚨 <b>Gave up removing %d member(s) from a group</b>\n\n", len(r.GaveUpRows))
-	b.WriteString("They deleted their profile with /elimina, but after repeated failures they are still in the group. Remove them by hand:\n")
+	b.WriteString("Their profile was deleted, but after repeated failures they are still in the group. Remove them by hand:\n")
 	for _, row := range r.GaveUpRows {
 		fmt.Fprintf(&b, "\n• user <code>%d</code> in group <code>%d</code> (%d attempts)", row.UserID, row.GroupID, row.Attempts)
 		if row.LastError != "" {
