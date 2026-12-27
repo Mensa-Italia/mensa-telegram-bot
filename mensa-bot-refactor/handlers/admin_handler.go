@@ -141,7 +141,7 @@ func FormatSweepPreview(r cleanup.Report, armed bool, groups map[int64]int) stri
 	return truncate(strings.TrimRight(b.String(), "\n"))
 }
 
-// PendingCommandHandler handles /pending: every group removal /elimina could not finish.
+// PendingCommandHandler handles /pending: every group removal not finished yet.
 func PendingCommandHandler(ctx context.Context, b *bot.Bot, update *models.Update) {
 	chatID, ok := adminFromUpdate(update, "pending")
 	if !ok {
@@ -159,7 +159,7 @@ func PendingCommandHandler(ctx context.Context, b *bot.Bot, update *models.Updat
 // FormatPending renders the pending-removal queue (HTML).
 func FormatPending(rows []database.PendingRemoval) string {
 	if len(rows) == 0 {
-		return "✅ No pending removals: every /elimina finished."
+		return "✅ No pending removals."
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "⏳ <b>%d pending removal(s)</b>\n", len(rows))

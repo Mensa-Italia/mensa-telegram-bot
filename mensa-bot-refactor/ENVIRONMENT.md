@@ -132,6 +132,14 @@ sweep only logs what it would do — read those logs before setting it to `false
 | `CLEANUP_TELEGRAM_DELAY_MS` | `100` | Delay between Telegram actions to stay within rate limits. |
 | `CLEANUP_SKIP_BOT_ADMINS` | `true` | Never sweep users flagged `is_bot_admin`. |
 
+The same schedule also runs the **deleted-account sweep**: a member whose Telegram account
+no longer exists is deleted, so their e-mail can be registered again, and their group
+removals are queued in `pending_removals`. It reads the groups' member lists over MTProto, so
+it does not find a deleted account that is in no readable group, or one that was merely lost
+(an admin removes those from the panel). A deleted account is gone for good, so this sweep
+**ignores `CLEANUP_DRY_RUN` and `CLEANUP_MAX_DELETIONS`** and includes international members
+and bot admins. Only `CLEANUP_MAX_FRACTION` stops it.
+
 `CLEANUP_TELEGRAM_DELAY_MS` also paces `/elimina`, which removes members from groups through
 the same code (`membership.RemoveFromGroup`).
 
@@ -161,12 +169,13 @@ according to `JOIN_GATE_MODE`. Admins and owners entering directly are left alon
 
 The bot only sees these entries in groups where it is an admin with the right to ban users.
 
-## Pending removals (`/elimina` retries)
+## Pending removals
 
 `/elimina` deletes the member's profile immediately. A group it could not remove them from
 right now (a Telegram error or rate limit) is stored in `pending_removals` and retried in the
-background. This is **not** affected by `CLEANUP_DRY_RUN`: every row is a member who asked to
-leave. After 5 failed retries the row stays in the table, is no longer retried, and an
+background. A removal from the admin panel and the deleted-account sweep queue all their
+groups here, so those kicks happen on the next pass. This is **not** affected by
+`CLEANUP_DRY_RUN`: every row belongs to a profile that is already deleted. After 5 failed retries the row stays in the table, is no longer retried, and an
 `ERROR` log line says an admin has to remove the member by hand.
 
 | Variable | Default | Description |
