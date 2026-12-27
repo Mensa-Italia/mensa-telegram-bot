@@ -120,3 +120,7 @@ table.log td { border-bottom: 1px solid var(--grid); padding: 2px 8px; vertical-
 .lv.WARN { background: var(--warn); color: #000; }
 .lv.ERROR, .lv.FATAL { background: var(--bad); color: #fff; }
 .lv.DEBUG { opacity: 0.6; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.fields label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 13px; }
+.fields label.check { flex-direction: row; align-items: center; align-self: end; padding-bottom: 10px; }
+.fields .actions { grid-column: 1 / -1; margin-top: 0; }

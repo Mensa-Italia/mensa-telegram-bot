@@ -1,13 +1,13 @@
 // Package store is the panel's only door to Postgres.
 //
 // Isolation from the bot, which shares the database:
-//   - The panel's own tables live in the admin_panel schema. It never creates, alters or
-//     writes a table of the bot's (public schema); it only SELECTs from them.
+//   - The panel's own tables live in the admin_panel schema. It never creates or alters a
+//     table of the bot's (public schema). The only writes to them are in internal/members.
 //   - The pool is small (MaxConns) so the panel can never eat the connections the bot needs.
 //   - Every statement has a timeout, so a slow panel query cannot hold anything for long.
 //     Plain SELECTs take only ACCESS SHARE locks, which never block the bot's writes.
 //   - In production it connects as its own role (README), which Postgres itself stops from
-//     writing the bot's tables.
+//     writing anything in the bot's tables beyond what adding and removing a member takes.
 package store
 
 import (

@@ -1,0 +1,57 @@
+{{template "head" "Members"}}
+{{template "nav" "members"}}
+<main>
+  {{with .Error}}<p class="banner error">{{.}}</p>{{end}}
+  {{with .Notice}}<p class="banner ok">{{.}}</p>{{end}}
+
+  <section class="card">
+    <h2>Find a member</h2>
+    <form method="post" action="/admin/members/search" class="logbar filters">
+      <input type="search" name="q" value="{{.Query}}" placeholder="Name, e-mail, member number or Telegram ID" required>
+      <button type="submit">Search</button>
+    </form>
+    {{if .Searched}}
+    <table>
+      <thead><tr><th>Name</th><th>E-mail</th><th class="num">Member no.</th><th class="num">Telegram ID</th><th class="num">Groups</th><th></th></tr></thead>
+      <tbody>
+      {{range .Results}}
+        <tr>
+          <td>{{.FirstName}} {{.LastName}}{{if .International}} <span class="pill">international</span>{{end}}</td>
+          <td>{{.Email}}</td>
+          <td class="num">{{.MemberNumber}}</td>
+          <td class="num">{{.TelegramID}}</td>
+          <td class="num">{{.Groups}}</td>
+          <td class="num">
+            <form method="post" action="/admin/members/remove/review">
+              <input type="hidden" name="id" value="{{.TelegramID}}">
+              <button type="submit" class="link">Remove…</button>
+            </form>
+          </td>
+        </tr>
+      {{else}}<tr><td colspan="6" class="muted">Nobody matches.</td></tr>{{end}}
+      </tbody>
+    </table>
+    {{if .Capped}}<p class="muted">Only the first {{len .Results}} are shown: be more precise.</p>{{end}}
+    {{end}}
+  </section>
+
+  <section class="card">
+    <h2>Add a member by hand</h2>
+    <p class="muted">No check against the Mensa app: you vouch for them. An Italian member is checked by the membership sweep, so the member number must be right. An international member is never checked.</p>
+    <form method="post" action="/admin/members" class="fields">
+      <label>Telegram ID <input name="telegram_id" inputmode="numeric" value="{{with .Form.TelegramID}}{{.}}{{end}}" required></label>
+      <label>E-mail <input name="email" type="email" value="{{.Form.Email}}" required></label>
+      <label>Member number <input name="member_number" inputmode="numeric" value="{{with .Form.MemberNumber}}{{.}}{{end}}" required></label>
+      <label>First name <input name="first_name" value="{{.Form.FirstName}}" required></label>
+      <label>Last name <input name="last_name" value="{{.Form.LastName}}" required></label>
+      <label>Language
+        <select name="language">
+          {{range .Langs}}<option value="{{.}}" {{if eq . $.Form.Language}}selected{{end}}>{{upper .}}</option>{{end}}
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" name="international" value="1" {{if .Form.International}}checked{{end}}> International</label>
+      <div class="actions"><button type="submit">Add member</button></div>
+    </form>
+  </section>
+</main>
+{{template "foot"}}

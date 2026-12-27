@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/broadcast"
+	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/members"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/stats"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/store"
 	"github.com/Mensa-Italia/mensa-telegram-bot/admin-panel/internal/testpg"
@@ -199,7 +200,7 @@ func TestPanelRoleCanSnapshot(t *testing.T) {
 	}
 }
 
-// ...and Postgres must refuse it everything else: personal data, the bot's secrets, writes.
+// ...and Postgres must refuse it everything else: the bot's secrets and any other write.
 func TestPanelRoleCannotTouchTheBot(t *testing.T) {
 	need(t)
 	seed(t)
@@ -210,13 +211,12 @@ func TestPanelRoleCannotTouchTheBot(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	for _, sql := range []string{
-		`SELECT mensa_email FROM public.users`,
-		`SELECT first_name, last_name FROM public.users`,
-		`SELECT member_number FROM public.users`,
-		`SELECT * FROM public.users`,
+		`SELECT * FROM public.pending_removals`,
 		`SELECT data FROM public.mtproto_sessions`,
 		`SELECT * FROM public.user_preferences`,
 		`UPDATE public.users SET language = 'en'`,
+		`UPDATE public.pending_removals SET attempts = 0`,
+		`INSERT INTO public.users (telegram_id, mensa_email, first_name, last_name, member_number, is_bot_admin) VALUES (99, 'x@mensa.it', 'x', 'x', 1, true)`,
 		`DELETE FROM public.groups_associations`,
 		`INSERT INTO public.groups (group_id) VALUES (1)`,
 		`TRUNCATE public.pending_removals`,
@@ -282,5 +282,28 @@ func TestPoolIsCapped(t *testing.T) {
 	st.Pool.QueryRow(context.Background(), `SHOW statement_timeout`).Scan(&timeout)
 	if timeout != "5s" {
 		t.Fatalf("statement_timeout = %q", timeout)
+	}
+}
+
+// ...and to add and remove a member.
+func TestPanelRoleCanManageMembers(t *testing.T) {
+	need(t)
+	seed(t)
+	ctx := context.Background()
+	st, err := store.Open(ctx, asPanelRole(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := members.Member{TelegramID: 50, Email: "new@mensa.it", FirstName: "N", LastName: "N", MemberNumber: 50, Language: "it"}
+	if err := members.Add(ctx, st.Pool, m); err != nil {
+		t.Fatalf("add as the panel role: %v", err)
+	}
+	if got, err := members.Get(ctx, st.Pool, 50); err != nil || got.Email != m.Email {
+		t.Fatalf("get as the panel role: %+v %v", got, err)
+	}
+	// Member 1 is in one group (seed).
+	if n, err := members.Remove(ctx, st.Pool, 1); err != nil || n != 1 {
+		t.Fatalf("remove as the panel role: %d %v", n, err)
 	}
 }

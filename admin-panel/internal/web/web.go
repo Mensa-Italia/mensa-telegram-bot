@@ -107,6 +107,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /admin/{$}", s.requireAdmin(s.dashboard))
 	mux.Handle("GET /admin/stats", s.requireAdmin(s.statsFragment))
 
+	mux.Handle("GET /admin/members", s.requireAdmin(s.membersIndex))
+	mux.Handle("POST /admin/members", s.requireAdmin(s.memberAdd))
+	mux.Handle("POST /admin/members/search", s.requireAdmin(s.membersSearch))
+	mux.Handle("POST /admin/members/remove/review", s.requireAdmin(s.memberRemoveReview))
+	mux.Handle("POST /admin/members/remove", s.requireAdmin(s.memberRemove))
+
 	mux.Handle("GET /admin/trends", s.requireAdmin(s.trendsPage))
 	mux.Handle("GET /admin/logs", s.requireAdmin(s.logsPage))
 	mux.Handle("GET /admin/logs/stream", s.requireAdmin(s.logsStream))
